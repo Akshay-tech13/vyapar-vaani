@@ -30,19 +30,64 @@
     // udhaar
     udhaar: "udhaar",
     udhar: "udhaar",
+    udhari: "udhaar",
     "उधार": "udhaar",
+    "उधर": "udhaar",
+    "उधारी": "udhaar",
     // nakad
     nakad: "nakad",
     nagad: "nakad",
     cash: "nakad",
     "नकद": "nakad",
+    "नगद": "nakad",
+    "कैश": "nakad",
     // rupaye
     rupaye: "rupaye",
     rupay: "rupaye",
     rupees: "rupaye",
     rs: "rupaye",
+    "₹": "rupaye",
     "रुपये": "rupaye",
     "रुपए": "rupaye",
+    "रूपये": "rupaye",
+    "रूपए": "rupaye",
+    "रुपया": "rupaye",
+    // modifiers & fractions
+    sadhe: "sadhe",
+    saadhe: "sadhe",
+    sade: "sadhe",
+    "साढ़े": "sadhe",
+    "साढे": "sadhe",
+    "सारे": "sadhe",
+    "साडे": "sadhe",
+    sava: "sava",
+    sawa: "sava",
+    "सवा": "sava",
+    "सव": "sava",
+    paune: "paune",
+    pone: "paune",
+    "पौने": "paune",
+    "पोने": "paune",
+    dedh: "dedh",
+    "डेढ़": "dedh",
+    "डेढ": "dedh",
+    dhai: "dhai",
+    dhaai: "dhai",
+    "अढ़ाई": "dhai",
+    "ढाई": "dhai",
+    // payment
+    payment: "payment",
+    pay: "payment",
+    jama: "payment",
+    "पेमेंट": "payment",
+    "जमा": "payment",
+    // total override keywords
+    total: "total",
+    "टोटल": "total",
+    amount: "amount",
+    "अमाउंट": "amount",
+    hi: "hi",
+    "ही": "hi",
     // diye
     diye: "diye",
     diya: "diye",
@@ -75,9 +120,20 @@
     "बची": "bacha",
     // haan
     haan: "haan",
+    haa: "haan",
+    han: "haan",
     ha: "haan",
     "हाँ": "haan",
     "हां": "haan",
+    // confirm words
+    theek: "theek",
+    thik: "theek",
+    "ठीक": "theek",
+    sahi: "sahi",
+    shi: "sahi",
+    "सही": "sahi",
+    hai: "hai",
+    "है": "hai",
     // nahi
     nahi: "nahi",
     nahin: "nahi",
@@ -180,6 +236,7 @@
     udhaar: true,
     nakad: true,
     rupaye: true,
+    payment: true,
     diye: true,
     beche: true,
     kitna: true,
@@ -229,6 +286,8 @@
     galat: true,
     no: true,
     total: true,
+    amount: true,
+    hi: true,
     hai: true,
     hain: true,
     aaj: true,
@@ -355,12 +414,37 @@
     "हज़ार": 1000
   };
 
+  var CONVERSATIONAL_STRIP_TOKENS = {
+    customer: true,
+    grahak: true,
+    naam: true,
+    name: true,
+    hai: true,
+    hain: true,
+    ho: true,
+    gaya: true,
+    kijiye: true,
+    karo: true,
+    please: true,
+    pls: true,
+    "कस्टमर": true,
+    "ग्राहक": true,
+    "नाम": true,
+    "है": true,
+    "हैं": true,
+    "हो": true,
+    "गया": true,
+    "करो": true,
+    "प्लीज": true
+  };
+
   var HINDI_FRACTIONS = {
     dedh: 1.5,
     "डेढ़": 1.5,
     "डेढ": 1.5,
     dhai: 2.5,
     dhaai: 2.5,
+    "अढ़ाई": 2.5,
     "ढाई": 2.5
   };
 
@@ -368,12 +452,18 @@
     sava: 0.25,
     sawa: 0.25,
     "सवा": 0.25,
+    "सव": 0.25,
     sadhe: 0.5,
     saadhe: 0.5,
+    sade: 0.5,
     "साढ़े": 0.5,
     "साढे": 0.5,
+    "सारे": 0.5,
+    "साडे": 0.5,
     paune: -0.25,
-    "पौने": -0.25
+    pone: -0.25,
+    "पौने": -0.25,
+    "पोने": -0.25
   };
 
   // ---------------------------------------------------------------------------
@@ -483,6 +573,15 @@
         word = CANONICAL_TOKEN_MAP[word];
       } else if (UNIT_MAP[word]) {
         word = UNIT_MAP[word];
+      }
+
+      // Strip non-structural conversational filler tokens (preserve "hai" right after "theek"/"thik"/"sahi")
+      if (CONVERSATIONAL_STRIP_TOKENS[word]) {
+        var prevTok = tokens.length > 0 ? tokens[tokens.length - 1].text : "";
+        var keepForConfirm = word === "hai" && (prevTok === "theek" || prevTok === "thik" || prevTok === "sahi");
+        if (!keepForConfirm) {
+          continue;
+        }
       }
 
       tokens.push({
@@ -633,7 +732,12 @@
         hasArabic = true;
         if (arabicVal === 0) consumedZero = true;
         if (pendingMod !== null) {
-          current = arabicVal + pendingMod;
+          if (arabicVal >= 100 && arabicVal % 100 === 0) {
+            var hundredsDigit = parseInt(arabicVal, 10) / 100;
+            current = (hundredsDigit + pendingMod) * 100;
+          } else {
+            current = arabicVal + pendingMod;
+          }
           pendingMod = null;
         } else {
           current = arabicVal;
@@ -1121,6 +1225,29 @@
         }
       }
 
+      // Rule 4.6c: explicit total override (<sahi total | sahi amount | total sahi> <num> | <num> <total sahi> | total <num> hi)
+      if (!assigned) {
+        var isTotalLeftCue =
+          lIdx >= 0 &&
+          !tokens[lIdx].isSeparator &&
+          (tokens[lIdx].text === "total" || tokens[lIdx].text === "amount" || tokens[lIdx].text === "sahi");
+        var isTotalRightCue =
+          rIdx < tokens.length &&
+          !tokens[rIdx].isSeparator &&
+          ((tokens[rIdx].text === "total" &&
+            rIdx + 1 < tokens.length &&
+            tokens[rIdx + 1].text === "sahi") ||
+            (tokens[rIdx].text === "hi" && lIdx >= 0 && tokens[lIdx].text === "total"));
+
+        if (isTotalLeftCue || isTotalRightCue) {
+          if (isTotalLeftCue) usedMask[lIdx] = true;
+          if (isTotalRightCue) usedMask[rIdx] = true;
+          totalAmount = np.value;
+          explicitTotalSpoken = true;
+          assigned = true;
+        }
+      }
+
       // Bare number with no specific role (e.g. "Suresh 500")
       if (!assigned) {
         if (!explicitTotalSpoken) {
@@ -1254,17 +1381,20 @@
       }
     }
 
-    // 5. payment: Customer is followed by "ne" AND items is empty
+    // 5. payment: Customer is followed by "ne" AND items is empty, OR "payment"/"jama" with a customer
     if (intent === "unknown") {
-      if (
+      var hasNeAfterCust =
         hasCustomerRef &&
         items.length === 0 &&
         customerMatch.endIdx > 0 &&
         customerMatch.endIdx < tokens.length &&
-        tokens[customerMatch.endIdx].text === "ne"
-      ) {
+        tokens[customerMatch.endIdx].text === "ne";
+
+      if (hasNeAfterCust || (hasCustomerRef && wordSet["payment"])) {
         intent = "payment";
-        usedMask[customerMatch.endIdx] = true;
+        if (hasNeAfterCust) {
+          usedMask[customerMatch.endIdx] = true;
+        }
       }
     }
 
@@ -1403,8 +1533,29 @@
       creditAmount = 0;
     }
 
+    // Total Override Rule: explicit user override suppresses mismatch and adjusts last item
+    var hasTotalOverride = /\bsahi total\b|\bsahi amount\b|\btotal sahi\b|\btotal \d+(?:\.\d+)? hi\b/.test(normalizedText);
+    if (hasTotalOverride && totalAmount > 0) {
+      isSplitMismatch = false;
+      isItemsTotalMismatch = false;
+      needs = [];
+      question = null;
+      if (items.length > 0) {
+        var diff = totalAmount - itemsTotal;
+        if (diff !== 0) {
+          var lastItem = items[items.length - 1];
+          lastItem.amount = lastItem.amount + diff;
+          if (lastItem.qty > 0) {
+            lastItem.rate = lastItem.amount / lastItem.qty;
+          }
+          itemsTotal = totalAmount;
+        }
+      }
+    }
+
     // Total mismatch check (items vs explicitly spoken total)
     if (
+      !hasTotalOverride &&
       items.length > 0 &&
       allRatesPositive &&
       explicitTotalSpoken &&

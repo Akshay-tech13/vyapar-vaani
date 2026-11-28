@@ -420,6 +420,52 @@
             totalAmount: 2000,
             needs: []
           }
+        },
+        {
+          id: 29,
+          input: "350 उधर",
+          expected: {
+            intent: "udhaar",
+            totalAmount: 350,
+            needs: ["customer"]
+          }
+        },
+        {
+          id: 30,
+          input: "सारे 300 उधर",
+          expected: {
+            intent: "udhaar",
+            totalAmount: 350,
+            needs: ["customer"]
+          }
+        },
+        {
+          id: 31,
+          input: "कस्टमर का नाम सुरेश है",
+          expected: {
+            customer: "Suresh Gupta"
+          }
+        },
+        {
+          id: 32,
+          input: "haa shi hai",
+          expected: {
+            intent: "confirm_yes"
+          }
+        },
+        {
+          id: 33,
+          input: "Suresh 350 udhaar 2 kilo tel, sahi total 350 hai",
+          expected: {
+            intent: "udhaar",
+            customer: "Suresh Gupta",
+            items: [
+              { productId: "p2", qty: 2, unit: "kg", rate: 175 }
+            ],
+            totalAmount: 350,
+            needs: [],
+            question: null
+          }
         }
       ];
 

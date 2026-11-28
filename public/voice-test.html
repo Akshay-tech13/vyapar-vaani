@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Voice Loop Test Suite &amp; Manual Panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    h2 {
+      margin: 0 0 10px 0;
+      font-size: 16px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    button.primary {
+      background: #0969da;
+      border-color: #0969da;
+      color: #ffffff;
+    }
+    button.primary:hover { background: #0550ae; }
+    button.danger {
+      background: #cf222e;
+      border-color: #cf222e;
+      color: #ffffff;
+    }
+    button.success {
+      background: #1a7f37;
+      border-color: #1a7f37;
+      color: #ffffff;
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .controls input[type="text"] {
+      flex: 1 1 280px;
+      padding: 8px 10px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .status-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #eff2f5;
+      border: 1px solid #d0d7de;
+      font-weight: 600;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 12px;
+    }
+    .log-box {
+      background: #f6f8fa;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      min-height: 110px;
+      max-height: 220px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #57606a;
+      margin-bottom: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Voice Loop Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <div class="panel">
+    <h2>Manual Voice &amp; Speech Test Panel</h2>
+    <div class="status-row">
+      <span class="pill">Supported: <span id="manual-supported">-</span></span>
+      <span class="pill">State: <span id="manual-state">idle</span></span>
+      <span class="pill">Mode: <span id="manual-mode">command</span></span>
+      <span class="pill">Failures: <span id="manual-failures">0</span></span>
+    </div>
+    <div class="controls">
+      <button id="mic-btn" type="button" class="primary">Mic Toggle</button>
+      <input id="typed-input" type="text" placeholder="Type command e.g. Suresh ko 2 kilo cheeni diye" />
+      <button id="send-btn" type="button">Send</button>
+      <button id="haan-btn" type="button" class="success">Haan</button>
+      <button id="nahi-btn" type="button" class="danger">Nahi</button>
+      <button id="reset-manual-btn" type="button">Reset</button>
+    </div>
+    <div style="margin-bottom: 12px;">
+      <div class="label">Live Transcript</div>
+      <div id="live-transcript" class="log-box" style="min-height: 44px;"></div>
+    </div>
+    <div class="grid-2">
+      <div>
+        <div class="label">JSON &amp; Callback Log</div>
+        <div id="json-log" class="log-box"></div>
+      </div>
+      <div>
+        <div class="label">Event Trace Log</div>
+        <div id="trace-log" class="log-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 140px;">Section</th>
+        <th style="width: 34%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="parser.js"></script>
+  <script src="speech.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var TEST_CONTEXT = {
+        customers: [
+          { id: "c1", name: "Ramesh Sharma" },
+          { id: "c2", name: "Ramesh Verma" },
+          { id: "c3", name: "Suresh Gupta" },
+          { id: "c4", name: "Mohan Lal" },
+          { id: "c5", name: "Sunita Devi" }
+        ],
+        products: [
+          { id: "p1", name: "Cheeni", unit: "kg", price: 50, aliases: [] },
+          { id: "p2", name: "Tel", unit: "litre", price: 250, aliases: [] },
+          { id: "p3", name: "Aata", unit: "packet", price: 40, aliases: [] },
+          { id: "p4", name: "Chawal", unit: "kg", price: 60, aliases: [] },
+          { id: "p5", name: "Dal", unit: "kg", price: 120, aliases: [] },
+          { id: "p6", name: "Chai patti", unit: "packet", price: 30, aliases: [] },
+          { id: "p7", name: "Sabun", unit: "piece", price: 35, aliases: [] },
+          { id: "p8", name: "Namak", unit: "packet", price: 20, aliases: [] }
+        ]
+      };
+
+      var manualSupportedEl = document.getElementById("manual-supported");
+      var manualStateEl = document.getElementById("manual-state");
+      var manualModeEl = document.getElementById("manual-mode");
+      var manualFailuresEl = document.getElementById("manual-failures");
+      var liveTranscriptEl = document.getElementById("live-transcript");
+      var jsonLogEl = document.getElementById("json-log");
+      var traceLogEl = document.getElementById("trace-log");
+      var typedInputEl = document.getElementById("typed-input");
+      var micBtn = document.getElementById("mic-btn");
+      var sendBtn = document.getElementById("send-btn");
+      var haanBtn = document.getElementById("haan-btn");
+      var nahiBtn = document.getElementById("nahi-btn");
+      var resetManualBtn = document.getElementById("reset-manual-btn");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+
+      var isSuiteRunning = false;
+
+      function appendJsonLog(tag, payload) {
+        var line = "[" + tag + "] " + (typeof payload === "string" ? payload : JSON.stringify(payload));
+        jsonLogEl.textContent = (line + "\n" + jsonLogEl.textContent).slice(0, 6000);
+      }
+
+      function refreshManualPanelStatus() {
+        if (!window.VV_Speech) return;
+        manualSupportedEl.textContent = String(window.VV_Speech.isSupported());
+        manualStateEl.textContent = window.VV_Speech.getState();
+        manualModeEl.textContent = window.VV_Speech.getMode();
+        manualFailuresEl.textContent = String(window.VV_Speech.getFailureCount());
+        traceLogEl.textContent = JSON.stringify(window.VV_Speech.getTrace(), null, 2);
+      }
+
+      function initManualMode() {
+        window.VV_Speech.init({
+          dryRun: false,
+          getContext: function () { return TEST_CONTEXT; },
+          onState: function (st) {
+            manualStateEl.textContent = st;
+            refreshManualPanelStatus();
+          },
+          onInterim: function (txt) {
+            liveTranscriptEl.textContent = "[interim] " + txt;
+          },
+          onFinal: function (txt, src) {
+            liveTranscriptEl.textContent = "[" + src + "] " + txt;
+            appendJsonLog("onFinal", { source: src, text: txt });
+            refreshManualPanelStatus();
+          },
+          onParsed: function (parsed, src) {
+            appendJsonLog("onParsed", { source: src, parsed: parsed });
+            refreshManualPanelStatus();
+          },
+          onReadback: function (rb) {
+            appendJsonLog("onReadback", rb);
+            refreshManualPanelStatus();
+          },
+          onQuestion: function (q) {
+            appendJsonLog("onQuestion", q);
+            refreshManualPanelStatus();
+          },
+          onSpeak: function (txt) {
+            appendJsonLog("onSpeak", txt);
+            refreshManualPanelStatus();
+          },
+          onConfirm: function (draft) {
+            appendJsonLog("onConfirm", draft);
+            refreshManualPanelStatus();
+          },
+          onReject: function (draft) {
+            appendJsonLog("onReject", draft);
+            refreshManualPanelStatus();
+          },
+          onUndo: function () {
+            appendJsonLog("onUndo", "undo triggered");
+            refreshManualPanelStatus();
+          },
+          onFailure: function (count) {
+            appendJsonLog("onFailure", count);
+            refreshManualPanelStatus();
+          },
+          onManualFallback: function () {
+            appendJsonLog("onManualFallback", "switched to manual entry");
+            refreshManualPanelStatus();
+          },
+          onError: function (msg) {
+            appendJsonLog("onError", msg);
+            refreshManualPanelStatus();
+          }
+        });
+        refreshManualPanelStatus();
+      }
+
+      micBtn.addEventListener("click", function () {
+        if (!isSuiteRunning) window.VV_Speech.toggleMic();
+      });
+      sendBtn.addEventListener("click", function () {
+        if (isSuiteRunning) return;
+        var val = typedInputEl.value.trim();
+        if (val) {
+          window.VV_Speech.handleTypedInput(val);
+          typedInputEl.value = "";
+        }
+      });
+      typedInputEl.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !isSuiteRunning) {
+          sendBtn.click();
+        }
+      });
+      haanBtn.addEventListener("click", function () {
+        if (!isSuiteRunning) window.VV_Speech.handleTypedInput("haan");
+      });
+      nahiBtn.addEventListener("click", function () {
+        if (!isSuiteRunning) window.VV_Speech.handleTypedInput("nahi");
+      });
+      resetManualBtn.addEventListener("click", function () {
+        if (!isSuiteRunning) {
+          window.VV_Speech.reset();
+          liveTranscriptEl.textContent = "";
+          jsonLogEl.textContent = "";
+          refreshManualPanelStatus();
+        }
+      });
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error((label ? label + ": " : "") + "expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+        }
+      }
+
+      function sleep(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+      }
+
+      function deepFreeze(obj) {
+        if (!obj || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      function stripComments(src) {
+        return src
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
+      }
+
+      function setupDryRun(extraOpts) {
+        var logs = {
+          states: [],
+          interims: [],
+          finals: [],
+          parsed: [],
+          readbacks: [],
+          questions: [],
+          speaks: [],
+          confirms: [],
+          rejects: [],
+          undos: 0,
+          failures: [],
+          manualFallbacks: 0,
+          errors: []
+        };
+        var opts = {
+          dryRun: true,
+          getContext: function () { return TEST_CONTEXT; },
+          onState: function (s) { logs.states.push(s); },
+          onInterim: function (t) { logs.interims.push(t); },
+          onFinal: function (t, src) { logs.finals.push({ text: t, source: src }); },
+          onParsed: function (p, src) { logs.parsed.push({ parsed: p, source: src }); },
+          onReadback: function (rb) { logs.readbacks.push(rb); },
+          onQuestion: function (q, p) { logs.questions.push({ question: q, parsed: p }); },
+          onSpeak: function (t) { logs.speaks.push(t); },
+          onConfirm: function (d) { logs.confirms.push(d); },
+          onReject: function (d) { logs.rejects.push(d); },
+          onUndo: function () { logs.undos += 1; },
+          onFailure: function (c) { logs.failures.push(c); },
+          onManualFallback: function () { logs.manualFallbacks += 1; },
+          onError: function (m) { logs.errors.push(m); }
+        };
+        if (extraOpts) {
+          for (var k in extraOpts) {
+            if (Object.prototype.hasOwnProperty.call(extraOpts, k)) {
+              opts[k] = extraOpts[k];
+            }
+          }
+        }
+        window.VV_Speech.init(opts);
+        return logs;
+      }
+
+      function installRecSpy() {
+        var origSR = window.SpeechRecognition;
+        var origWSR = window.webkitSpeechRecognition;
+        var state = { count: 0, instances: [] };
+        function FakeRec() {
+          state.count += 1;
+          var inst = {
+            lang: "",
+            interimResults: false,
+            continuous: false,
+            maxAlternatives: 1,
+            onresult: null,
+            onerror: null,
+            onend: null,
+            start: function () {},
+            stop: function () {},
+            abort: function () {}
+          };
+          state.instances.push(inst);
+          return inst;
+        }
+        window.SpeechRecognition = FakeRec;
+        window.webkitSpeechRecognition = FakeRec;
+        return {
+          state: state,
+          restore: function () {
+            window.SpeechRecognition = origSR;
+            window.webkitSpeechRecognition = origWSR;
+          }
+        };
+      }
+
+      var TESTS = [
+        // A. Environment (7)
+        {
+          id: "A1",
+          section: "Environment",
+          desc: "isSupported() returns boolean",
+          run: function () {
+            assertEq(typeof window.VV_Speech.isSupported(), "boolean", "typeof isSupported");
+          }
+        },
+        {
+          id: "A2",
+          section: "Environment",
+          desc: "VV_Speech API methods exist",
+          run: function () {
+            var api = [
+              "init", "isSupported", "startListening", "stopListening", "toggleMic",
+              "speak", "cancelSpeech", "handleTranscript", "handleTypedInput", "buildReadback",
+              "getState", "getMode", "getDraft", "clearDraft", "getFailureCount", "getTrace",
+              "reset", "simulateError", "simulateEnd", "simulateResult", "simulateSilence", "simulateSpeechEnd"
+            ];
+            for (var i = 0; i < api.length; i++) {
+              assertEq(typeof window.VV_Speech[api[i]], "function", api[i]);
+            }
+          }
+        },
+        {
+          id: "A3",
+          section: "Environment",
+          desc: "init() does not throw",
+          run: function () {
+            window.VV_Speech.init({ dryRun: true });
+            assertEq(window.VV_Speech.getState(), "idle", "state");
+          }
+        },
+        {
+          id: "A4",
+          section: "Environment",
+          desc: "Missing or throwing getContext handled gracefully",
+          run: function () {
+            var logs = setupDryRun({ getContext: null });
+            window.VV_Speech.handleTypedInput("500 rupaye udhaar");
+            assertEq(logs.questions.length, 1, "question emitted without context");
+            setupDryRun({
+              getContext: function () { throw new Error("ctx failure"); }
+            });
+            window.VV_Speech.handleTypedInput("500 rupaye udhaar");
+            assertEq(window.VV_Speech.getState(), "idle", "state idle");
+          }
+        },
+        {
+          id: "A5",
+          section: "Environment",
+          desc: "Spy on SpeechRecognition -> 0 objects created in dryRun",
+          run: function () {
+            var spy = installRecSpy();
+            try {
+              setupDryRun();
+              window.VV_Speech.startListening();
+              window.VV_Speech.simulateResult([{ transcript: "haan", confidence: 0.9 }], true);
+              window.VV_Speech.simulateEnd();
+              window.VV_Speech.stopListening();
+              assertEq(spy.state.count, 0, "recognition instances created");
+            } finally {
+              spy.restore();
+            }
+          }
+        },
+        {
+          id: "A6",
+          section: "Environment",
+          desc: "Throwing user callbacks do not break pipeline",
+          run: function () {
+            window.VV_Speech.init({
+              dryRun: true,
+              getContext: function () { return TEST_CONTEXT; },
+              onState: function () { throw new Error("boom state"); },
+              onFinal: function () { throw new Error("boom final"); },
+              onParsed: function () { throw new Error("boom parsed"); },
+              onReadback: function () { throw new Error("boom readback"); },
+              onSpeak: function () { throw new Error("boom speak"); }
+            });
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode");
+            assert(window.VV_Speech.getDraft() !== null, "draft should exist");
+            assertEq(window.VV_Speech.getState(), "idle", "state");
+          }
+        },
+        {
+          id: "A7",
+          section: "Environment",
+          desc: "forceInsecure: true blocks startListening with exact error and 0 instances",
+          run: function () {
+            var spy = installRecSpy();
+            try {
+              var errs = [];
+              window.VV_Speech.init({
+                forceInsecure: true,
+                getContext: function () { return TEST_CONTEXT; },
+                onError: function (m) { errs.push(m); }
+              });
+              window.VV_Speech.startListening();
+              assertEq(errs.length, 1, "error count");
+              assertEq(errs[0], "Is browser mein voice nahi chalta. Chrome use karein ya type karein.", "error msg");
+              assertEq(window.VV_Speech.getState(), "idle", "state");
+              assertEq(spy.state.count, 0, "recognition instances created");
+            } finally {
+              spy.restore();
+            }
+          }
+        },
+
+        // B. Readbacks (8)
+        {
+          id: "B1",
+          section: "Readbacks",
+          desc: "Udhaar multi-item readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assertEq(logs.readbacks[0], "Suresh Gupta, 2 kilo cheeni, 1 litre tel, 350 rupaye udhaar, sahi hai?", "B1");
+          }
+        },
+        {
+          id: "B2",
+          section: "Readbacks",
+          desc: "Cash sale readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Aaj 12 packet aata beche, 40 rupaye packet");
+            assertEq(logs.readbacks[0], "12 packet aata, 480 rupaye nakad, sahi hai?", "B2");
+          }
+        },
+        {
+          id: "B3",
+          section: "Readbacks",
+          desc: "Payment readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh bhaiya ne ek sau bees rupaye diye");
+            assertEq(logs.readbacks[0], "Suresh Gupta ne 120 rupaye diye, sahi hai?", "B3");
+          }
+        },
+        {
+          id: "B4",
+          section: "Readbacks",
+          desc: "Split cash + udhaar readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Mohan ko 180 ka maal, 100 nakad, 80 udhaar");
+            assertEq(logs.readbacks[0], "Mohan Lal, 180 rupaye ka maal, 100 rupaye nakad, 80 rupaye udhaar, sahi hai?", "B4");
+          }
+        },
+        {
+          id: "B5",
+          section: "Readbacks",
+          desc: "Fractional quantity (1.5 kilo) readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("dedh kilo cheeni Sunita ko udhaar");
+            assertEq(logs.readbacks[0], "Sunita Devi, 1.5 kilo cheeni, 75 rupaye udhaar, sahi hai?", "B5");
+          }
+        },
+        {
+          id: "B6",
+          section: "Readbacks",
+          desc: "Devanagari multi-item udhaar readback",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("सुरेश को दो किलो चीनी और एक लीटर तेल दिए, तीन सौ पचास रुपये उधार");
+            assertEq(logs.readbacks[0], "Suresh Gupta, 2 kilo cheeni, 1 litre tel, 350 rupaye udhaar, sahi hai?", "B6");
+          }
+        },
+        {
+          id: "B7",
+          section: "Readbacks",
+          desc: "onSpeak text equals onReadback text",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assertEq(logs.speaks[0], logs.readbacks[0], "speak equals readback");
+          }
+        },
+        {
+          id: "B8",
+          section: "Readbacks",
+          desc: "None of B1-B6 readbacks contains rupee symbol",
+          run: function () {
+            var inputs = [
+              "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar",
+              "Aaj 12 packet aata beche, 40 rupaye packet",
+              "Suresh bhaiya ne ek sau bees rupaye diye",
+              "Mohan ko 180 ka maal, 100 nakad, 80 udhaar",
+              "dedh kilo cheeni Sunita ko udhaar",
+              "सुरेश को दो किलो चीनी और एक लीटर तेल दिए, तीन सौ पचास रुपये उधार"
+            ];
+            for (var i = 0; i < inputs.length; i++) {
+              var logs = setupDryRun();
+              window.VV_Speech.handleTypedInput(inputs[i]);
+              assert(logs.readbacks[0].indexOf("₹") === -1, "Readback " + (i + 1) + " has ₹");
+            }
+          }
+        },
+
+        // C. Confirm/Reject/Undo (9)
+        {
+          id: "C1",
+          section: "Confirm/Reject/Undo",
+          desc: "draft + haan -> onConfirm once, mode command, draft null",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 1, "onConfirm count");
+            assertEq(logs.confirms[0].customer.matched.name, "Suresh Gupta", "confirmed customer");
+            assertEq(window.VV_Speech.getMode(), "command", "mode");
+            assertEq(window.VV_Speech.getDraft(), null, "draft");
+          }
+        },
+        {
+          id: "C2",
+          section: "Confirm/Reject/Undo",
+          desc: "haan twice fast -> onConfirm once, no spoken error",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            var speaksBefore = logs.speaks.length;
+            window.VV_Speech.handleTypedInput("haan");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 1, "onConfirm count");
+            assertEq(logs.speaks.length, speaksBefore, "no extra speak");
+            assertEq(logs.errors.length, 0, "no errors");
+          }
+        },
+        {
+          id: "C3",
+          section: "Confirm/Reject/Undo",
+          desc: "reset + haan with no draft -> speaks no entry, no onConfirm",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.reset();
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 0, "no confirm");
+            assertEq(logs.speaks[0], "Abhi koi entry nahi hai.", "speak");
+          }
+        },
+        {
+          id: "C4",
+          section: "Confirm/Reject/Undo",
+          desc: "draft + nahi -> onReject, draft kept, mode confirm, speaks prompt",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            window.VV_Speech.handleTypedInput("nahi");
+            assertEq(logs.rejects.length, 1, "onReject count");
+            assert(window.VV_Speech.getDraft() !== null, "draft kept");
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode confirm");
+            assertEq(logs.speaks[logs.speaks.length - 1], "Kya galat hai? Theek kar dijiye.", "reject speak");
+          }
+        },
+        {
+          id: "C5",
+          section: "Confirm/Reject/Undo",
+          desc: "nahi with no draft -> speaks Abhi koi entry nahi hai.",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("nahi");
+            assertEq(logs.rejects.length, 0, "no reject");
+            assertEq(logs.speaks[0], "Abhi koi entry nahi hai.", "speak");
+          }
+        },
+        {
+          id: "C6",
+          section: "Confirm/Reject/Undo",
+          desc: "draft + new complete command -> draft replaced",
+          run: function () {
+            setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Suresh Gupta", "first draft");
+            window.VV_Speech.handleTypedInput("Mohan ko 180 ka maal, 100 nakad, 80 udhaar");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Mohan Lal", "replaced draft");
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode confirm");
+          }
+        },
+        {
+          id: "C7",
+          section: "Confirm/Reject/Undo",
+          desc: "draft + query -> onParsed fires, no readback, draft kept, mode confirm",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            var rbBefore = logs.readbacks.length;
+            window.VV_Speech.handleTypedInput("Suresh ka kitna udhaar baaki hai?");
+            assertEq(logs.parsed.length, 2, "onParsed count");
+            assertEq(logs.parsed[1].parsed.intent, "query_balance", "query intent");
+            assertEq(logs.readbacks.length, rbBefore, "no extra readback");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Suresh Gupta", "draft kept");
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode confirm");
+          }
+        },
+        {
+          id: "C8",
+          section: "Confirm/Reject/Undo",
+          desc: "reset + pichhla entry hatao -> onUndo fires",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.reset();
+            window.VV_Speech.handleTypedInput("pichhla entry hatao");
+            assertEq(logs.undos, 1, "onUndo count");
+          }
+        },
+        {
+          id: "C9",
+          section: "Confirm/Reject/Undo",
+          desc: "clearDraft() -> draft null, mode command",
+          run: function () {
+            setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assert(window.VV_Speech.getDraft() !== null, "draft before clear");
+            window.VV_Speech.clearDraft();
+            assertEq(window.VV_Speech.getDraft(), null, "draft after clear");
+            assertEq(window.VV_Speech.getMode(), "command", "mode after clear");
+          }
+        },
+
+        // D. Questions (6)
+        {
+          id: "D1",
+          section: "Questions",
+          desc: "500 rupaye udhaar -> onQuestion equals parsed.question, mode not confirm",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("500 rupaye udhaar");
+            assertEq(logs.questions.length, 1, "question count");
+            assertEq(logs.questions[0].question, logs.questions[0].parsed.question, "question matches parsed");
+            assert(window.VV_Speech.getMode() !== "confirm", "mode not confirm");
+            assertEq(window.VV_Speech.getDraft(), null, "no draft");
+          }
+        },
+        {
+          id: "D2",
+          section: "Questions",
+          desc: "Suresh 500 -> Udhaar ya payment?",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 500");
+            assertEq(logs.questions[0].question, "Udhaar ya payment?", "D2");
+          }
+        },
+        {
+          id: "D3",
+          section: "Questions",
+          desc: "Aaj 12 packet aata beche -> Aata ka rate kitna hai?, no draft",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Aaj 12 packet aata beche");
+            assertEq(logs.questions[0].question, "Aata ka rate kitna hai?", "D3");
+            assertEq(window.VV_Speech.getDraft(), null, "no draft");
+          }
+        },
+        {
+          id: "D4",
+          section: "Questions",
+          desc: "Ramesh ne 200 rupaye diye -> question spoken, no draft",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Ramesh ne 200 rupaye diye");
+            assertEq(logs.questions.length, 1, "question count");
+            assertEq(logs.speaks[0], logs.questions[0].question, "question spoken");
+            assertEq(window.VV_Speech.getDraft(), null, "no draft");
+          }
+        },
+        {
+          id: "D5",
+          section: "Questions",
+          desc: "Items vs spoken total mismatch question",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni, 400 rupaye udhaar");
+            assertEq(logs.questions[0].question, "Items ka total ₹100 hai, aapne ₹400 bola. Sahi total kaunsa hai?", "D5");
+          }
+        },
+        {
+          id: "D6",
+          section: "Questions",
+          desc: "Sunita ko 0 rupaye udhaar -> non-empty question, no draft, failure count unchanged",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Sunita ko 0 rupaye udhaar");
+            assert(logs.questions.length === 1 && logs.questions[0].question.length > 0, "non-empty question");
+            assertEq(window.VV_Speech.getDraft(), null, "no draft");
+            assertEq(window.VV_Speech.getFailureCount(), 0, "failure count");
+          }
+        },
+
+        // E. Failure Counter (6)
+        {
+          id: "E1",
+          section: "Failure Counter",
+          desc: "Two unparsed voice results -> onFailure(1), onFailure(2) + onManualFallback, count 0",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "blabla xyz", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.failures.length, 1, "first failure");
+            assertEq(logs.failures[0], 1, "first failure value");
+            assertEq(window.VV_Speech.getState(), "listening", "re-listening after 1st failure");
+
+            window.VV_Speech.simulateResult([{ transcript: "qwerty zxcv", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.failures.length, 2, "second failure");
+            assertEq(logs.failures[1], 2, "second failure value");
+            assertEq(logs.manualFallbacks, 1, "onManualFallback called");
+            assertEq(window.VV_Speech.getFailureCount(), 0, "failureCount reset to 0");
+          }
+        },
+        {
+          id: "E2",
+          section: "Failure Counter",
+          desc: "2nd failure speaks exact fallback message and state idle",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "blabla xyz", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            window.VV_Speech.simulateResult([{ transcript: "qwerty zxcv", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.speaks[logs.speaks.length - 1], "Voice samajh nahi aaya. Manual entry khol raha hoon", "2nd failure speech");
+            assertEq(window.VV_Speech.getState(), "idle", "state idle");
+          }
+        },
+        {
+          id: "E3",
+          section: "Failure Counter",
+          desc: "fail, success, fail -> onFailure(1) again",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "unknown words", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.failures[0], 1, "first fail");
+
+            window.VV_Speech.simulateResult([{ transcript: "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(window.VV_Speech.getFailureCount(), 0, "reset on success");
+
+            window.VV_Speech.simulateResult([{ transcript: "unknown again", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.failures.length, 2, "two failure events");
+            assertEq(logs.failures[1], 1, "second fail is 1 again");
+          }
+        },
+        {
+          id: "E4",
+          section: "Failure Counter",
+          desc: "no-speech + silence + end in same session -> count rises by 1",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("no-speech");
+            window.VV_Speech.simulateSilence();
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.failures.length, 1, "only 1 failure event");
+            assertEq(logs.failures[0], 1, "failure count 1");
+            assertEq(window.VV_Speech.getFailureCount(), 1, "live failureCount 1");
+          }
+        },
+        {
+          id: "E5",
+          section: "Failure Counter",
+          desc: "unparsed typed input 3 times -> no onFailure, exact onError, count unchanged",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("gibberish one");
+            window.VV_Speech.handleTypedInput("gibberish two");
+            window.VV_Speech.handleTypedInput("gibberish three");
+            assertEq(logs.failures.length, 0, "no onFailure");
+            assertEq(logs.errors.length, 3, "3 errors");
+            assertEq(logs.errors[0], "Samajh nahi aaya. Dobara likhein.", "error msg");
+            assertEq(window.VV_Speech.getFailureCount(), 0, "count unchanged");
+          }
+        },
+        {
+          id: "E6",
+          section: "Failure Counter",
+          desc: "clarifying question by voice -> not counted as failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "500 rupaye udhaar", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            assertEq(logs.questions.length, 1, "question fired");
+            assertEq(logs.failures.length, 0, "no failure");
+            assertEq(window.VV_Speech.getFailureCount(), 0, "failureCount 0");
+          }
+        },
+
+        // F. Recognition Errors (9)
+        {
+          id: "F1",
+          section: "Recognition Errors",
+          desc: "not-allowed -> exact error, idle, no re-listen",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("not-allowed");
+            assertEq(logs.errors[0], "Mic ki permission band hai. Allow karein ya type karein.", "F1 error");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+            assertEq(logs.failures.length, 0, "no failure");
+            var tr = window.VV_Speech.getTrace();
+            assertEq(tr.filter(function (x) { return x === "listen_start"; }).length, 1, "no re-listen");
+          }
+        },
+        {
+          id: "F2",
+          section: "Recognition Errors",
+          desc: "service-not-allowed -> same as F1",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("service-not-allowed");
+            assertEq(logs.errors[0], "Mic ki permission band hai. Allow karein ya type karein.", "F2 error");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+            assertEq(logs.failures.length, 0, "no failure");
+          }
+        },
+        {
+          id: "F3",
+          section: "Recognition Errors",
+          desc: "network -> exact error, idle",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("network");
+            assertEq(logs.errors[0], "Internet nahi hai. Voice ke liye internet chahiye, type karein.", "F3 error");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+          }
+        },
+        {
+          id: "F4",
+          section: "Recognition Errors",
+          desc: "audio-capture -> exact error, idle",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("audio-capture");
+            assertEq(logs.errors[0], "Mic nahi mila.", "F4 error");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+          }
+        },
+        {
+          id: "F5",
+          section: "Recognition Errors",
+          desc: "aborted -> ignored: no onError, no failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("aborted");
+            assertEq(logs.errors.length, 0, "no error");
+            assertEq(logs.failures.length, 0, "no failure");
+          }
+        },
+        {
+          id: "F6",
+          section: "Recognition Errors",
+          desc: "unknown code -> Voice mein dikkat aayi. Type karein. once, no failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("some-unknown-code");
+            window.VV_Speech.simulateError("some-unknown-code");
+            assertEq(logs.errors.length, 1, "called once");
+            assertEq(logs.errors[0], "Voice mein dikkat aayi. Type karein.", "F6 error");
+            assertEq(logs.failures.length, 0, "no failure");
+          }
+        },
+        {
+          id: "F7",
+          section: "Recognition Errors",
+          desc: "after F1-F4 typed input still works",
+          run: function () {
+            var logs = setupDryRun();
+            var codes = ["not-allowed", "service-not-allowed", "network", "audio-capture"];
+            for (var i = 0; i < codes.length; i++) {
+              window.VV_Speech.startListening();
+              window.VV_Speech.simulateError(codes[i]);
+            }
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            assertEq(logs.parsed.length, 1, "typed parsed");
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode confirm");
+          }
+        },
+        {
+          id: "F8",
+          section: "Recognition Errors",
+          desc: "language-not-supported -> exact error once, idle, no re-listen",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateError("language-not-supported");
+            assertEq(logs.errors.length, 1, "called once");
+            assertEq(logs.errors[0], "Voice mein dikkat aayi. Type karein.", "F8 error");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+            var tr = window.VV_Speech.getTrace();
+            assertEq(tr.filter(function (x) { return x === "listen_start"; }).length, 1, "no re-listen");
+          }
+        },
+        {
+          id: "F9",
+          section: "Recognition Errors",
+          desc: "startListening() then stopListening() -> no onFailure, state idle",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.stopListening();
+            assertEq(logs.failures.length, 0, "no failure");
+            assertEq(window.VV_Speech.getState(), "idle", "idle");
+          }
+        },
+
+        // G. State Machine (7)
+        {
+          id: "G1",
+          section: "State Machine",
+          desc: "after reset -> state idle, mode command",
+          run: function () {
+            setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            window.VV_Speech.reset();
+            assertEq(window.VV_Speech.getState(), "idle", "state idle");
+            assertEq(window.VV_Speech.getMode(), "command", "mode command");
+          }
+        },
+        {
+          id: "G2",
+          section: "State Machine",
+          desc: "toggleMic() idle -> listening -> idle",
+          run: function () {
+            setupDryRun();
+            assertEq(window.VV_Speech.getState(), "idle", "start idle");
+            window.VV_Speech.toggleMic();
+            assertEq(window.VV_Speech.getState(), "listening", "after 1st toggle");
+            window.VV_Speech.toggleMic();
+            assertEq(window.VV_Speech.getState(), "idle", "after 2nd toggle");
+          }
+        },
+        {
+          id: "G3",
+          section: "State Machine",
+          desc: "holdSpeech + toggleMic() while speaking -> speech cancelled, state listening",
+          run: function () {
+            setupDryRun({ holdSpeech: true });
+            window.VV_Speech.speak("hello world");
+            assertEq(window.VV_Speech.getState(), "speaking", "speaking");
+            window.VV_Speech.toggleMic();
+            var tr = window.VV_Speech.getTrace();
+            assert(tr.indexOf("speak_end") !== -1, "speak_end in trace");
+            assertEq(window.VV_Speech.getState(), "listening", "listening after toggleMic");
+          }
+        },
+        {
+          id: "G4",
+          section: "State Machine",
+          desc: "typed input while speaking -> speech cancelled first, then processed",
+          run: function () {
+            var order = [];
+            window.VV_Speech.init({
+              dryRun: true,
+              holdSpeech: true,
+              getContext: function () { return TEST_CONTEXT; },
+              onState: function (s) { order.push("state:" + s); },
+              onFinal: function (t, src) { order.push("final:" + src); },
+              onParsed: function (p) { order.push("parsed:" + p.intent); }
+            });
+            window.VV_Speech.speak("hello");
+            assertEq(window.VV_Speech.getState(), "speaking", "speaking");
+            window.VV_Speech.handleTypedInput("Suresh ka kitna udhaar baaki hai?");
+            var tr = window.VV_Speech.getTrace();
+            assert(tr.indexOf("speak_end") !== -1, "speak_end occurred");
+            var idxIdle = order.indexOf("state:idle");
+            var idxFinal = order.indexOf("final:typed");
+            assert(idxIdle !== -1 && idxFinal !== -1 && idxIdle < idxFinal, "speech cancelled before processing");
+            assert(order.indexOf("parsed:query_balance") !== -1, "processed typed command");
+          }
+        },
+        {
+          id: "G5",
+          section: "State Machine",
+          desc: "getTrace() half-duplex ordering invariants",
+          run: function () {
+            setupDryRun({ holdSpeech: true });
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+            window.VV_Speech.simulateSpeechEnd();
+            window.VV_Speech.simulateResult([{ transcript: "haan", confidence: 0.9 }], true);
+            window.VV_Speech.simulateEnd();
+
+            var tr = window.VV_Speech.getTrace();
+            var activeListen = false;
+            var speaking = false;
+            for (var i = 0; i < tr.length; i++) {
+              var ev = tr[i];
+              if (ev === "listen_start") {
+                assert(!speaking, "listen_start while speaking");
+                activeListen = true;
+              } else if (ev === "listen_stop" || ev === "session_end") {
+                activeListen = false;
+              } else if (ev === "speak_start") {
+                assert(!activeListen, "speak_start without listen_stop");
+                speaking = true;
+              } else if (ev === "speak_end") {
+                speaking = false;
+              }
+            }
+          }
+        },
+        {
+          id: "G6",
+          section: "State Machine",
+          desc: "holdSpeech with watchdogMs 50 -> after ~80ms state not speaking, trace has speak_end",
+          run: async function () {
+            setupDryRun({ holdSpeech: true, watchdogMs: 50 });
+            window.VV_Speech.speak("watchdog check");
+            assertEq(window.VV_Speech.getState(), "speaking", "initially speaking");
+            await sleep(85);
+            assert(window.VV_Speech.getState() !== "speaking", "state no longer speaking");
+            assert(window.VV_Speech.getTrace().indexOf("speak_end") !== -1, "trace has speak_end");
+          }
+        },
+        {
+          id: "G7",
+          section: "State Machine",
+          desc: "event from old session id ignored",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateEnd();
+            window.VV_Speech.simulateResult([{ transcript: "haan", confidence: 0.9 }], true);
+            window.VV_Speech.simulateError("network");
+            assertEq(logs.finals.length, 0, "stale dryRun result ignored");
+            assertEq(logs.errors.length, 0, "stale dryRun error ignored");
+
+            var spy = installRecSpy();
+            try {
+              var realLogs = { finals: [], errors: [] };
+              window.VV_Speech.init({
+                dryRun: false,
+                getContext: function () { return TEST_CONTEXT; },
+                onFinal: function (t) { realLogs.finals.push(t); },
+                onError: function (m) { realLogs.errors.push(m); }
+              });
+              window.VV_Speech.startListening();
+              var rec1 = spy.state.instances[0];
+              window.VV_Speech.startListening();
+              assertEq(spy.state.instances.length, 2, "two instances created");
+              rec1.onresult({
+                resultIndex: 0,
+                results: [{ isFinal: true, length: 1, 0: { transcript: "haan", confidence: 0.9 } }]
+              });
+              rec1.onerror({ error: "network" });
+              rec1.onend();
+              assertEq(realLogs.finals.length, 0, "old rec1 onresult ignored");
+              assertEq(realLogs.errors.length, 0, "old rec1 onerror ignored");
+              assertEq(window.VV_Speech.getState(), "listening", "rec2 still listening");
+              window.VV_Speech.reset();
+            } finally {
+              spy.restore();
+            }
+          }
+        },
+
+        // H. Alternatives (6)
+        {
+          id: "H1",
+          section: "Alternatives",
+          desc: "simulateResult 3 alts -> picks highest confidence parsed",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([
+              { transcript: "totally unknown gibberish", confidence: 0.99 },
+              { transcript: "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar", confidence: 0.6 },
+              { transcript: "Mohan ko 180 ka maal, 100 nakad, 80 udhaar", confidence: 0.85 }
+            ], true);
+            assertEq(logs.finals[0].text, "Mohan ko 180 ka maal, 100 nakad, 80 udhaar", "highest confidence parsed alt");
+          }
+        },
+        {
+          id: "H2",
+          section: "Alternatives",
+          desc: "all unparsed -> alt 0 used, counted as failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([
+              { transcript: "alpha unknown", confidence: 0.4 },
+              { transcript: "beta unknown", confidence: 0.8 },
+              { transcript: "gamma unknown", confidence: 0.9 }
+            ], true);
+            assertEq(logs.finals[0].text, "alpha unknown", "alt 0 used");
+            assertEq(logs.failures.length, 1, "counted as failure");
+          }
+        },
+        {
+          id: "H3",
+          section: "Alternatives",
+          desc: "alt 0 unknown with question -> parsed, no failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([
+              { transcript: "Suresh 500", confidence: 0.7 },
+              { transcript: "gibberish", confidence: 0.9 }
+            ], true);
+            assertEq(logs.finals[0].text, "Suresh 500", "alt 0 chosen");
+            assertEq(logs.questions[0].question, "Udhaar ya payment?", "question emitted");
+            assertEq(logs.failures.length, 0, "no failure");
+          }
+        },
+        {
+          id: "H4",
+          section: "Alternatives",
+          desc: "duplicate final in one session -> ignored",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "Suresh ka kitna udhaar baaki hai?", confidence: 0.9 }], true);
+            window.VV_Speech.simulateResult([{ transcript: "Mohan ko 180 ka maal, 100 nakad, 80 udhaar", confidence: 0.9 }], true);
+            assertEq(logs.finals.length, 1, "only first final processed");
+          }
+        },
+        {
+          id: "H5",
+          section: "Alternatives",
+          desc: "interim result -> onInterim fires, onFinal does not",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.startListening();
+            window.VV_Speech.simulateResult([{ transcript: "Suresh ko...", confidence: 0.5 }], false);
+            assertEq(logs.interims.length, 1, "onInterim fired");
+            assertEq(logs.interims[0], "Suresh ko...", "interim text");
+            assertEq(logs.finals.length, 0, "onFinal did not fire");
+          }
+        },
+        {
+          id: "H6",
+          section: "Alternatives",
+          desc: "two direct handleTranscript calls with same text -> both processed",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTranscript("Suresh ka kitna udhaar baaki hai?", { source: "typed" });
+            window.VV_Speech.handleTranscript("Suresh ka kitna udhaar baaki hai?", { source: "typed" });
+            assertEq(logs.finals.length, 2, "both processed");
+            assertEq(logs.parsed.length, 2, "both parsed");
+          }
+        },
+
+        // I/J. Safety (4)
+        {
+          id: "I/J1",
+          section: "Safety",
+          desc: "speak(\"test\") in dryRun -> onSpeak(\"test\") fires, no throw",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.speak("test");
+            assertEq(logs.speaks[0], "test", "onSpeak fired");
+          }
+        },
+        {
+          id: "I/J2",
+          section: "Safety",
+          desc: "deep-freeze parsed object + buildReadback -> no mutation, no throw",
+          run: function () {
+            var parsed = window.VV_Parser.parseCommand("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar", TEST_CONTEXT);
+            deepFreeze(parsed);
+            var rb = window.VV_Speech.buildReadback(parsed);
+            assertEq(rb, "Suresh Gupta, 2 kilo cheeni, 1 litre tel, 350 rupaye udhaar, sahi hai?", "readback");
+          }
+        },
+        {
+          id: "I/J3",
+          section: "Safety",
+          desc: "scan speech.js for forbidden storage/network APIs (strip comments first)",
+          run: async function () {
+            var resp;
+            try {
+              resp = await fetch("./speech.js");
+              if (!resp || !resp.ok) throw new Error("HTTP " + (resp ? resp.status : "error"));
+            } catch (e) {
+              return { skipped: true, reason: "fetch(./speech.js) unavailable: " + e.message };
+            }
+            var code = stripComments(await resp.text());
+            var patterns = [
+              new RegExp("local" + "Storage"),
+              new RegExp("indexed" + "DB"),
+              new RegExp("\\b" + "fet" + "ch" + "\\b"),
+              new RegExp("Media" + "Recorder"),
+              new RegExp("http" + "://"),
+              new RegExp("https" + "://")
+            ];
+            for (var i = 0; i < patterns.length; i++) {
+              assert(!patterns[i].test(code), "Found forbidden pattern: " + patterns[i].source);
+            }
+          }
+        },
+        {
+          id: "I/J4",
+          section: "Safety",
+          desc: "scan speech.js for 5 customer names -> none found",
+          run: async function () {
+            var resp;
+            try {
+              resp = await fetch("./speech.js");
+              if (!resp || !resp.ok) throw new Error("HTTP " + (resp ? resp.status : "error"));
+            } catch (e) {
+              return { skipped: true, reason: "fetch(./speech.js) unavailable: " + e.message };
+            }
+            var code = stripComments(await resp.text());
+            var forbiddenNames = [
+              "Ramesh", "Sharma", "Verma", "Suresh", "Gupta", "Mohan", "Lal", "Sunita", "Devi"
+            ];
+            for (var i = 0; i < forbiddenNames.length; i++) {
+              var re = new RegExp("\\b" + forbiddenNames[i] + "\\b", "i");
+              assert(!re.test(code), "Found customer name token: " + forbiddenNames[i]);
+            }
+          }
+        },
+
+        // K. Multi-Turn Clarification (1)
+        {
+          id: "63",
+          section: "Multi-Turn",
+          desc: "350 udhaar -> question, then Suresh -> readback & confirm mode",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("350 udhaar");
+            assertEq(logs.questions.length, 1, "question emitted");
+            assertEq(logs.questions[0].question, "Customer ka naam kya hai?", "question text");
+            window.VV_Speech.handleTypedInput("Suresh");
+            assertEq(logs.readbacks.length, 1, "readback emitted");
+            assertEq(logs.readbacks[0], "Suresh Gupta, 350 rupaye udhaar, sahi hai?", "merged readback");
+            assertEq(window.VV_Speech.getMode(), "confirm", "confirm mode");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      async function runSuite() {
+        if (isSuiteRunning) return;
+        isSuiteRunning = true;
+        runTestsBtn.disabled = true;
+        bannerEl.className = "banner running";
+        bannerEl.textContent = "Running tests...";
+        tbodyEl.innerHTML = "";
+
+        var results = [];
+        try {
+          for (var i = 0; i < TESTS.length; i++) {
+            var t = TESTS[i];
+            window.VV_Speech.reset();
+            var status = "PASS";
+            var detail = "OK";
+            try {
+              var outcome = await t.run();
+              if (outcome && outcome.skipped) {
+                status = "SKIPPED";
+                detail = outcome.reason || "Skipped";
+              }
+            } catch (err) {
+              status = "FAIL";
+              detail = err && err.message ? err.message : String(err);
+            }
+            results.push({ id: t.id, section: t.section, desc: t.desc, status: status, detail: detail });
+
+            var tr = document.createElement("tr");
+            if (status === "FAIL") tr.className = "row-fail";
+            else if (status === "SKIPPED") tr.className = "row-skip";
+            var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+            tr.innerHTML =
+              "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+              "<td>" + escapeHtml(t.section) + "</td>" +
+              "<td>" + escapeHtml(t.desc) + "</td>" +
+              "<td>" + escapeHtml(detail) + "</td>" +
+              '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+            tbodyEl.appendChild(tr);
+          }
+
+          var passed = results.filter(function (r) { return r.status === "PASS"; }).length;
+          var failed = results.filter(function (r) { return r.status === "FAIL"; }).length;
+          var skipped = results.filter(function (r) { return r.status === "SKIPPED"; }).length;
+          var total = results.length;
+
+          bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+          bannerEl.textContent =
+            passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + total + ")";
+        } finally {
+          isSuiteRunning = false;
+          runTestsBtn.disabled = false;
+          initManualMode();
+        }
+      }
+
+      runTestsBtn.addEventListener("click", function () {
+        runSuite();
+      });
+
+      runSuite();
+    })();
+  </script>
+</body>
+</html>
