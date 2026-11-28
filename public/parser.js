@@ -794,10 +794,16 @@
 
     // Context guard for Hindi number words (when no Arabic digit is in the phrase):
     // Counts as a number ONLY if it contains a multiplier (sau/hazaar) OR is adjacent
-    // to a unit, currency (rupaye), ka maal/ka samaan, nakad, udhaar, diye, or a product name.
+    // to a unit, currency (rupaye), ka maal/ka samaan, nakad, udhaar, diye, a product name, or preceded by total/amount.
     if (!hasArabic && !hasMultiplier) {
-      var validRightContext = false;
-      if (idx < tokens.length && !tokens[idx].isSeparator) {
+      var validContext = false;
+      if (startIdx > 0 && !tokens[startIdx - 1].isSeparator) {
+        var prevWord = tokens[startIdx - 1].text;
+        if (prevWord === "total" || prevWord === "amount") {
+          validContext = true;
+        }
+      }
+      if (!validContext && idx < tokens.length && !tokens[idx].isSeparator) {
         var nextWord = tokens[idx].text;
         if (
           UNIT_MAP[nextWord] ||
@@ -807,7 +813,7 @@
           nextWord === "diye" ||
           matchProductAt(tokens, idx, productIndex)
         ) {
-          validRightContext = true;
+          validContext = true;
         } else if (
           nextWord === "ka" &&
           idx + 1 < tokens.length &&
@@ -815,11 +821,11 @@
             tokens[idx + 1].text === "samaan" ||
             tokens[idx + 1].text === "saman")
         ) {
-          validRightContext = true;
+          validContext = true;
         }
       }
 
-      if (!validRightContext) {
+      if (!validContext) {
         return null;
       }
     }
@@ -1057,6 +1063,13 @@
     var explicitCreditSpoken = false;
     var invalidAmountSpoken = false;
     var hasBareAmount = false;
+    var overrideTotalAmount = null;
+
+    function prevNonSepTokenIdx(beforeIdx) {
+      var p = beforeIdx - 1;
+      while (p >= 0 && tokens[p].isSeparator) p--;
+      return p;
+    }
 
     for (var nIdx = 0; nIdx < numberPhrases.length; nIdx++) {
       var np = numberPhrases[nIdx];
@@ -1066,6 +1079,34 @@
 
       if (np.value <= 0) {
         invalidAmountSpoken = true;
+      }
+
+      // Check explicit-total phrase immediately preceding this number phrase:
+      // sahi total, sahi amount, total sahi, or "total" followed by a number (incl. "total <num> hi/hai")
+      var p1 = prevNonSepTokenIdx(np.startIdx);
+      var p2 = p1 >= 0 ? prevNonSepTokenIdx(p1) : -1;
+      var t1 = p1 >= 0 ? tokens[p1].text : "";
+      var t2 = p2 >= 0 ? tokens[p2].text : "";
+      var hasExplicitTotalPhraseBefore =
+        (t2 === "sahi" && t1 === "total") ||
+        (t2 === "sahi" && t1 === "amount") ||
+        (t2 === "total" && t1 === "sahi") ||
+        t1 === "total";
+
+      if (hasExplicitTotalPhraseBefore) {
+        usedMask[p1] = true;
+        if (p2 >= 0 && (t2 === "sahi" || t2 === "total")) {
+          usedMask[p2] = true;
+        }
+        if (rIdx < tokens.length && !tokens[rIdx].isSeparator && tokens[rIdx].text === "hi") {
+          usedMask[rIdx] = true;
+        }
+        if (np.value > 0) {
+          overrideTotalAmount = np.value;
+          totalAmount = np.value;
+          explicitTotalSpoken = true;
+        }
+        assigned = true;
       }
 
       // --- Right Neighbours Inspection ---
@@ -1221,29 +1262,6 @@
             totalAmount = np.value;
             explicitTotalSpoken = true;
           }
-          assigned = true;
-        }
-      }
-
-      // Rule 4.6c: explicit total override (<sahi total | sahi amount | total sahi> <num> | <num> <total sahi> | total <num> hi)
-      if (!assigned) {
-        var isTotalLeftCue =
-          lIdx >= 0 &&
-          !tokens[lIdx].isSeparator &&
-          (tokens[lIdx].text === "total" || tokens[lIdx].text === "amount" || tokens[lIdx].text === "sahi");
-        var isTotalRightCue =
-          rIdx < tokens.length &&
-          !tokens[rIdx].isSeparator &&
-          ((tokens[rIdx].text === "total" &&
-            rIdx + 1 < tokens.length &&
-            tokens[rIdx + 1].text === "sahi") ||
-            (tokens[rIdx].text === "hi" && lIdx >= 0 && tokens[lIdx].text === "total"));
-
-        if (isTotalLeftCue || isTotalRightCue) {
-          if (isTotalLeftCue) usedMask[lIdx] = true;
-          if (isTotalRightCue) usedMask[rIdx] = true;
-          totalAmount = np.value;
-          explicitTotalSpoken = true;
           assigned = true;
         }
       }
@@ -1533,29 +1551,32 @@
       creditAmount = 0;
     }
 
-    // Total Override Rule: explicit user override suppresses mismatch and adjusts last item
-    var hasTotalOverride = /\bsahi total\b|\bsahi amount\b|\btotal sahi\b|\btotal \d+(?:\.\d+)? hi\b/.test(normalizedText);
-    if (hasTotalOverride && totalAmount > 0) {
+    // Total Override Rule: explicit user override suppresses mismatch without altering parsed items
+    var totalOverridden = false;
+    if (overrideTotalAmount !== null && overrideTotalAmount > 0) {
+      totalAmount = overrideTotalAmount;
+      totalOverridden = true;
+      if (intent === "udhaar") {
+        creditAmount = totalAmount;
+        cashAmount = 0;
+      } else if (intent === "cash_sale") {
+        cashAmount = totalAmount;
+        creditAmount = 0;
+      }
       isSplitMismatch = false;
       isItemsTotalMismatch = false;
       needs = [];
       question = null;
-      if (items.length > 0) {
-        var diff = totalAmount - itemsTotal;
-        if (diff !== 0) {
-          var lastItem = items[items.length - 1];
-          lastItem.amount = lastItem.amount + diff;
-          if (lastItem.qty > 0) {
-            lastItem.rate = lastItem.amount / lastItem.qty;
-          }
-          itemsTotal = totalAmount;
-        }
-      }
+      var itemsValDisplay =
+        Math.abs(itemsTotal - Math.round(itemsTotal)) < 1e-9
+          ? Math.round(itemsTotal)
+          : itemsTotal;
+      warnings.push("total overridden by user (items ₹" + itemsValDisplay + ")");
     }
 
     // Total mismatch check (items vs explicitly spoken total)
     if (
-      !hasTotalOverride &&
+      !totalOverridden &&
       items.length > 0 &&
       allRatesPositive &&
       explicitTotalSpoken &&
@@ -1638,7 +1659,9 @@
       intent: intent,
       customer: finalCustomer,
       items: items,
+      itemsTotal: itemsTotal,
       totalAmount: totalAmount,
+      totalOverridden: totalOverridden,
       cashAmount: cashAmount,
       creditAmount: creditAmount,
       needs: needs,

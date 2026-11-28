@@ -1426,6 +1426,132 @@
             assertEq(logs.readbacks[0], "Suresh Gupta, 350 rupaye udhaar, sahi hai?", "merged readback");
             assertEq(window.VV_Speech.getMode(), "confirm", "confirm mode");
           }
+        },
+
+        // V. Total Mismatch & Loop Guard Regression (7)
+        {
+          id: "V1",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then 350 -> no second question, readback 350, waits for haan",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            assertEq(logs.questions.length, 1, "1st question");
+            assertEq(logs.confirms.length, 0, "ledger unchanged before reply");
+            window.VV_Speech.handleTypedInput("350");
+            assertEq(logs.questions.length, 1, "no second question");
+            assertEq(logs.readbacks.length, 1, "readback fired");
+            assert(logs.readbacks[0].indexOf("350 rupaye") !== -1, "readback says 350");
+            assertEq(window.VV_Speech.getMode(), "confirm", "waits in confirm mode");
+            assertEq(logs.confirms.length, 0, "ledger unchanged until haan");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 1, "confirmed after haan");
+            assertEq(logs.confirms[0].totalAmount, 350, "confirmed total 350");
+            assertEq(logs.confirms[0].items[0].rate, 250, "item rate untouched");
+          }
+        },
+        {
+          id: "V2",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then सही टोटल 350 है -> no second question, readback 350",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            assertEq(logs.questions.length, 1, "1st question");
+            window.VV_Speech.handleTypedInput("सही टोटल 350 है");
+            assertEq(logs.questions.length, 1, "no second question");
+            assertEq(logs.readbacks.length, 1, "readback fired");
+            assert(logs.readbacks[0].indexOf("350 rupaye") !== -1, "readback says 350");
+            assertEq(logs.confirms.length, 0, "ledger unchanged until haan");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 1, "confirmed after haan");
+          }
+        },
+        {
+          id: "V3",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then ३५० and separately teen sau pachaas -> total 350",
+          run: function () {
+            var logs1 = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            window.VV_Speech.handleTypedInput("३५०");
+            assertEq(logs1.questions.length, 1, "Devanagari digits: no 2nd question");
+            assertEq(logs1.confirms.length, 0, "ledger unchanged before haan");
+            assertEq(window.VV_Speech.getDraft().totalAmount, 350, "Devanagari digits total 350");
+
+            window.VV_Speech.reset();
+            var logs2 = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            window.VV_Speech.handleTypedInput("teen sau pachaas");
+            assertEq(logs2.questions.length, 1, "Hindi words: no 2nd question");
+            assertEq(logs2.confirms.length, 0, "ledger unchanged before haan");
+            assertEq(window.VV_Speech.getDraft().totalAmount, 350, "Hindi words total 350");
+          }
+        },
+        {
+          id: "V4",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then 500 -> total 500 accepted, readback says 500",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            window.VV_Speech.handleTypedInput("500");
+            assertEq(logs.questions.length, 1, "no second question");
+            assert(logs.readbacks[0].indexOf("500 rupaye") !== -1, "readback says 500");
+            assertEq(logs.confirms.length, 0, "ledger unchanged until haan");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 1, "confirmed after haan");
+            assertEq(logs.confirms[0].totalAmount, 500, "confirmed total 500");
+          }
+        },
+        {
+          id: "V5",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then haan -> nothing saved, question asked again once",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            assertEq(logs.questions.length, 1, "1st question");
+            window.VV_Speech.handleTypedInput("haan");
+            assertEq(logs.confirms.length, 0, "nothing saved");
+            assertEq(logs.questions.length, 2, "question re-asked once");
+            assertEq(logs.questions[1].question, logs.questions[0].question, "same question re-asked");
+          }
+        },
+        {
+          id: "V6",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then kuch bhi twice -> manual form opens, no third question",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            assertEq(logs.questions.length, 1, "1st question");
+            window.VV_Speech.handleTypedInput("kuch bhi");
+            assertEq(logs.questions.length, 2, "2nd question");
+            assertEq(logs.manualFallbacks, 0, "manual not open yet");
+            window.VV_Speech.handleTypedInput("kuch bhi");
+            assertEq(logs.questions.length, 2, "no 3rd question");
+            assertEq(logs.manualFallbacks, 1, "manual form opened");
+            assertEq(logs.speaks[logs.speaks.length - 1], "Manual entry khol raha hoon", "manual speak");
+            assertEq(logs.confirms.length, 0, "nothing saved");
+            assert(window.VV_Speech.getDraft() !== null, "draft pre-filled for manual form");
+          }
+        },
+        {
+          id: "V7",
+          section: "Total Mismatch",
+          desc: "mismatch sentence, then Mohan ko 100 rupaye udhaar -> pending cleared & parsed fresh",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh 350 udhaar 2 kilo tel");
+            assertEq(logs.questions.length, 1, "1st question");
+            window.VV_Speech.handleTypedInput("Mohan ko 100 rupaye udhaar");
+            assertEq(logs.questions.length, 1, "no further question");
+            assertEq(logs.readbacks.length, 1, "new readback fired");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Mohan Lal", "new customer Mohan Lal");
+            assertEq(window.VV_Speech.getDraft().totalAmount, 100, "new total 100");
+            assertEq(logs.confirms.length, 0, "ledger unchanged until haan");
+          }
         }
       ];
 

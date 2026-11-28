@@ -460,11 +460,30 @@
             intent: "udhaar",
             customer: "Suresh Gupta",
             items: [
-              { productId: "p2", qty: 2, unit: "kg", rate: 175 }
+              { productId: "p2", qty: 2, unit: "kg", rate: 250, amount: 500 }
             ],
+            itemsTotal: 500,
             totalAmount: 350,
+            creditAmount: 350,
+            totalOverridden: true,
             needs: [],
             question: null
+          }
+        },
+        {
+          id: 34,
+          input: "Suresh 350 udhaar 2 kilo tel",
+          expected: {
+            intent: "udhaar",
+            customer: "Suresh Gupta",
+            items: [
+              { productId: "p2", qty: 2, unit: "kg", rate: 250, amount: 500 }
+            ],
+            itemsTotal: 500,
+            totalAmount: 350,
+            totalOverridden: false,
+            needs: ["amount"],
+            question: "Items ka total ₹500 hai, aapne ₹350 bola. Sahi total kaunsa hai?"
           }
         }
       ];
@@ -545,14 +564,16 @@
                 ai.productId !== ei.productId ||
                 ai.qty !== ei.qty ||
                 ai.unit !== ei.unit ||
-                ai.rate !== ei.rate
+                ai.rate !== ei.rate ||
+                (ei.hasOwnProperty("amount") && ai.amount !== ei.amount)
               ) {
                 failures.push(
                   "item[" + i + "]: expected " + JSON.stringify(ei) + ", got " + JSON.stringify({
                     productId: ai.productId,
                     qty: ai.qty,
                     unit: ai.unit,
-                    rate: ai.rate
+                    rate: ai.rate,
+                    amount: ai.amount
                   })
                 );
               }
@@ -560,8 +581,8 @@
           }
         }
 
-        // 7. totalAmount, cashAmount, creditAmount (numeric match)
-        ["totalAmount", "cashAmount", "creditAmount"].forEach(function (field) {
+        // 7. totalAmount, cashAmount, creditAmount, itemsTotal, totalOverridden
+        ["totalAmount", "cashAmount", "creditAmount", "itemsTotal", "totalOverridden"].forEach(function (field) {
           if (exp.hasOwnProperty(field) && actual[field] !== exp[field]) {
             failures.push(field + ": expected " + exp[field] + ", got " + actual[field]);
           }

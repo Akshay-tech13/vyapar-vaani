@@ -61,7 +61,7 @@
   var state = "idle";
   var mode = "command";
   var draft = null;
-  var pendingQuestionText = null;
+  var pending = null;
   var failureCount = 0;
   var lastConfirmAt = 0;
   var trace = [];
@@ -615,6 +615,16 @@
       failureCountedThisSession = true;
     }
 
+    if (pending && pending.type === "total_mismatch") {
+      if (pending.askedCount >= 2) {
+        openManualFromLoop(pending.parsed);
+      } else {
+        pending.askedCount += 1;
+        processQuestion(pending.parsed, "voice");
+      }
+      return;
+    }
+
     failureCount += 1;
     if (failureCount === 1) {
       safeCall(callbacks.onFailure, 1);
@@ -766,9 +776,94 @@
     handleTranscript(chosenTranscript, { source: "voice" });
   }
 
+  var STANDALONE_AMOUNT_FILLERS = {
+    hai: true,
+    hi: true,
+    rupaye: true,
+    rupay: true,
+    rs: true,
+    total: true,
+    sahi: true,
+    bas: true,
+    pakka: true,
+    amount: true,
+    "पक्का": true,
+    "बस": true,
+    "है": true
+  };
+
+  function isTotalMismatch(parsed) {
+    return Boolean(
+      parsed &&
+        parsed.question &&
+        parsed.question.indexOf("Items ka total") !== -1 &&
+        parsed.question.indexOf("Sahi total kaunsa hai") !== -1
+    );
+  }
+
+  function openManualFromLoop(prefillDraft) {
+    pending = null;
+    pendingRelisten = false;
+    failureCount = 0;
+    if (prefillDraft) {
+      draft = prefillDraft;
+    }
+    mode = "command";
+    speak("Manual entry khol raha hoon", { autoRelisten: false });
+    safeCall(callbacks.onManualFallback, prefillDraft || null);
+    if (!isSpeaking) {
+      setState("idle");
+    }
+  }
+
+  function extractStandaloneAmount(directParsed) {
+    if (!directParsed) return null;
+    if (directParsed.intent !== "unknown") return null;
+    if (
+      directParsed.customer &&
+      (directParsed.customer.matched ||
+        (Array.isArray(directParsed.customer.candidates) &&
+          directParsed.customer.candidates.length > 0))
+    ) {
+      return null;
+    }
+    if (Array.isArray(directParsed.items) && directParsed.items.length > 0) {
+      return null;
+    }
+
+    var norm = String(directParsed.normalizedText || "").trim();
+    if (!norm) return null;
+    var parts = norm.split(/\s+/);
+    var kept = [];
+    for (var i = 0; i < parts.length; i++) {
+      var tok = parts[i];
+      if (!tok || tok === "|" || STANDALONE_AMOUNT_FILLERS[tok]) continue;
+      kept.push(tok);
+    }
+    if (kept.length === 0) return null;
+
+    var remaining = kept.join(" ");
+    if (/\d+\s+\d+/.test(remaining)) return null;
+
+    var probe = parseInput(remaining + " rupaye");
+    if (
+      probe &&
+      probe.totalAmount > 0 &&
+      probe.confidence === 1 &&
+      (!probe.customer ||
+        (!probe.customer.matched &&
+          (!Array.isArray(probe.customer.candidates) ||
+            probe.customer.candidates.length === 0))) &&
+      (!Array.isArray(probe.items) || probe.items.length === 0)
+    ) {
+      return probe.totalAmount;
+    }
+    return null;
+  }
+
   function clearDraft() {
     draft = null;
-    pendingQuestionText = null;
+    pending = null;
     mode = "command";
   }
 
@@ -807,7 +902,7 @@
 
     if (parsed.intent === "confirm_no") {
       if (mode === "confirm" && draft) {
-        pendingQuestionText = null;
+        pending = null;
         failureCount = 0;
         safeCall(callbacks.onReject, draft);
         speak("Kya galat hai? Theek kar dijiye.", { autoRelisten: source === "voice" });
@@ -879,7 +974,65 @@
 
     var directParsed = parseInput(inputText);
 
-    // 1. Check if direct input is a complete command, confirm, undo, or query
+    // 1. Structured pending handler for total_mismatch
+    if (pending && pending.type === "total_mismatch") {
+      if (directParsed.intent === "confirm_yes" || directParsed.intent === "confirm_no") {
+        if (pending.askedCount >= 2) {
+          return openManualFromLoop(pending.parsed);
+        }
+        pending.askedCount += 1;
+        return processQuestion(pending.parsed, source);
+      }
+
+      var hasCust = Boolean(
+        directParsed.customer &&
+          (directParsed.customer.matched ||
+            (Array.isArray(directParsed.customer.candidates) &&
+              directParsed.customer.candidates.length > 0))
+      );
+      var hasProd = Boolean(Array.isArray(directParsed.items) && directParsed.items.length > 0);
+      var isDirectAction =
+        directParsed.intent === "undo" ||
+        directParsed.intent.indexOf("query_") === 0 ||
+        ((directParsed.intent === "udhaar" ||
+          directParsed.intent === "payment" ||
+          directParsed.intent === "cash_sale") &&
+          directParsed.needs.length === 0 &&
+          !directParsed.question);
+
+      if (hasCust || hasProd || isDirectAction) {
+        pending = null;
+      } else {
+        var extractedAmt = extractStandaloneAmount(directParsed);
+        if (extractedAmt !== null && extractedAmt > 0) {
+          var patched = pending.parsed;
+          patched.totalAmount = extractedAmt;
+          patched.totalOverridden = true;
+          if (patched.intent === "udhaar") {
+            patched.creditAmount = extractedAmt;
+            patched.cashAmount = 0;
+          } else if (patched.intent === "cash_sale") {
+            patched.cashAmount = extractedAmt;
+            patched.creditAmount = 0;
+          } else if (patched.intent === "payment") {
+            patched.cashAmount = 0;
+            patched.creditAmount = 0;
+          }
+          patched.needs = [];
+          patched.question = null;
+          pending = null;
+          return processParsed(patched, source);
+        }
+
+        if (pending.askedCount >= 2) {
+          return openManualFromLoop(pending.parsed);
+        }
+        pending.askedCount += 1;
+        return processQuestion(pending.parsed, source);
+      }
+    }
+
+    // 2. Check if direct input is a complete command, confirm, undo, or query
     if (
       directParsed.intent === "confirm_yes" ||
       directParsed.intent === "confirm_no" ||
@@ -891,54 +1044,17 @@
         directParsed.needs.length === 0 &&
         !directParsed.question)
     ) {
-      pendingQuestionText = null;
+      pending = null;
       return processParsed(directParsed, source);
     }
 
-    // 2. If there is a pending question, try to merge
-    if (pendingQuestionText) {
-      var trimmedInput = inputText.trim();
-      if (/^\d+(?:\.\d+)?$/.test(trimmedInput)) {
-        var prevParsed = parseInput(pendingQuestionText);
-        if (
-          prevParsed &&
-          prevParsed.question &&
-          prevParsed.question.indexOf("Items ka total") !== -1 &&
-          prevParsed.question.indexOf("Sahi total kaunsa hai") !== -1
-        ) {
-          var newTotal = Number(trimmedInput);
-          prevParsed.totalAmount = newTotal;
-          prevParsed.needs = [];
-          prevParsed.question = null;
-          if (prevParsed.intent === "udhaar") {
-            if (prevParsed.cashAmount > 0 && newTotal >= prevParsed.cashAmount) {
-              prevParsed.creditAmount = newTotal - prevParsed.cashAmount;
-            } else {
-              prevParsed.creditAmount = newTotal;
-              prevParsed.cashAmount = 0;
-            }
-          } else if (prevParsed.intent === "cash_sale") {
-            prevParsed.cashAmount = newTotal;
-            prevParsed.creditAmount = 0;
-          }
-          if (Array.isArray(prevParsed.items) && prevParsed.items.length > 0) {
-            var currentItemsSum = 0;
-            for (var ii = 0; ii < prevParsed.items.length; ii++) {
-              currentItemsSum += prevParsed.items[ii].amount || 0;
-            }
-            var diffAmt = newTotal - currentItemsSum;
-            var lastIt = prevParsed.items[prevParsed.items.length - 1];
-            lastIt.amount = (lastIt.amount || 0) + diffAmt;
-            if (lastIt.qty > 0) {
-              lastIt.rate = lastIt.amount / lastIt.qty;
-            }
-          }
-          pendingQuestionText = null;
-          return processParsed(prevParsed, source);
-        }
+    // 3. If there is a pending clarify question, merge safely with loop & length guards
+    if (pending) {
+      var mergedText = pending.text + " " + inputText;
+      if (mergedText.length > 200) {
+        return openManualFromLoop(pending.parsed);
       }
 
-      var mergedText = pendingQuestionText + " " + inputText;
       var mergedParsed = parseInput(mergedText);
 
       if (
@@ -946,23 +1062,55 @@
         mergedParsed.needs.length === 0 &&
         !mergedParsed.question
       ) {
-        pendingQuestionText = null;
+        pending = null;
         return processParsed(mergedParsed, source);
       } else if (mergedParsed.needs.length > 0 || mergedParsed.question !== null) {
-        pendingQuestionText = mergedText;
+        var nextQ = mergedParsed.question || "Poori jaankari nahi mili. Dobara boliye.";
+        var nextType = isTotalMismatch(mergedParsed) ? "total_mismatch" : "clarify";
+        if (nextQ === pending.question) {
+          if (pending.askedCount >= 2) {
+            return openManualFromLoop(mergedParsed);
+          }
+          pending = {
+            type: nextType,
+            parsed: mergedParsed,
+            text: mergedText,
+            question: nextQ,
+            askedCount: pending.askedCount + 1
+          };
+        } else {
+          pending = {
+            type: nextType,
+            parsed: mergedParsed,
+            text: mergedText,
+            question: nextQ,
+            askedCount: 1
+          };
+        }
         return processQuestion(mergedParsed, source);
       } else {
-        pendingQuestionText = null;
+        if (pending.askedCount >= 2) {
+          return openManualFromLoop(pending.parsed);
+        }
+        pending = null;
       }
     }
 
-    // 3. If direct parsed has a question, save it to pending.
+    // 4. If direct parsed has a question, save structured pending
     if (directParsed.needs.length > 0 || directParsed.question !== null) {
-      pendingQuestionText = inputText;
+      var qText = directParsed.question || "Poori jaankari nahi mili. Dobara boliye.";
+      pending = {
+        type: isTotalMismatch(directParsed) ? "total_mismatch" : "clarify",
+        parsed: directParsed,
+        text: inputText,
+        question: qText,
+        askedCount: 1
+      };
       return processQuestion(directParsed, source);
     }
 
-    // 4. Unparsed or standard failure
+    // 5. Unparsed or standard failure
+    pending = null;
     return processParsed(directParsed, source);
   }
 
@@ -1075,7 +1223,7 @@
     }
 
     draft = null;
-    pendingQuestionText = null;
+    pending = null;
     mode = "command";
     failureCount = 0;
     fastBounceCount = 0;
