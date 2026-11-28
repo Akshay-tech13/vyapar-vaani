@@ -52,7 +52,8 @@
     "onUndo",
     "onFailure",
     "onManualFallback",
-    "onError"
+    "onError",
+    "onTiming"
   ];
 
   var options = copyDefaults();
@@ -86,6 +87,47 @@
   var sessionEndGuardTimer = null;
   var watchdogTimer = null;
   var relistenTimer = null;
+
+  var sessionTiming = null;
+  var activeTurnTiming = null;
+
+  function nowMs() {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  function formatTimingLine(t) {
+    var base = t.final_received;
+    function fmt(val) {
+      if (val === null || val === undefined || base === null || base === undefined) return "-";
+      return (val - base).toFixed(1) + "ms";
+    }
+    var totalToSpeakStarted =
+      t.speak_started !== null && base !== null ? (t.speak_started - base).toFixed(1) + "ms" : "-";
+    return (
+      "[timing] mic_start=" + fmt(t.mic_start) +
+      ", first_interim=" + fmt(t.first_interim) +
+      ", final_received=" + fmt(t.final_received) +
+      ", parse_done=" + fmt(t.parse_done) +
+      ", speak_called=" + fmt(t.speak_called) +
+      ", speak_started=" + fmt(t.speak_started) +
+      ", speak_ended=" + fmt(t.speak_ended) +
+      ", mic_restarted=" + fmt(t.mic_restarted) +
+      " | total(final_received->speak_started)=" + totalToSpeakStarted
+    );
+  }
+
+  function flushTurnTiming(t) {
+    if (!t || t.flushed || t.final_received === null) return;
+    t.flushed = true;
+    var line = formatTimingLine(t);
+    if (typeof console !== "undefined" && typeof console.log === "function") {
+      console.log(line);
+    }
+    safeCall(callbacks.onTiming, line, t);
+  }
 
   function copyDefaults() {
     var obj = {};
@@ -309,12 +351,12 @@
       clearRelistenTimer();
       var delay = options.dryRun ? 0 : options.relistenDelayMs;
       if (!delay || delay <= 0) {
-        startListening();
+        startListening(true);
       } else {
         relistenTimer = setTimeout(function () {
           relistenTimer = null;
           if (!isSpeaking && sessionEnded && state === "idle") {
-            startListening();
+            startListening(true);
           }
         }, delay);
       }
@@ -326,9 +368,16 @@
     clearWatchdogTimer();
     isSpeaking = false;
     currentUtterance = null;
+    if (activeTurnTiming && activeTurnTiming.speechId === speechId) {
+      activeTurnTiming.speak_ended = nowMs();
+    }
     trace.push("speak_end");
     setState("idle");
     tryFlushRelisten();
+    if (activeTurnTiming && !activeTurnTiming.flushed && !pendingRelisten && relistenTimer === null) {
+      flushTurnTiming(activeTurnTiming);
+      activeTurnTiming = null;
+    }
   }
 
   function cancelSpeech() {
@@ -340,11 +389,19 @@
       } catch (e) {}
     }
     if (isSpeaking) {
+      var endedSpeechId = currentSpeechId;
       currentSpeechId += 1;
       isSpeaking = false;
+      if (activeTurnTiming && activeTurnTiming.speechId === endedSpeechId) {
+        activeTurnTiming.speak_ended = nowMs();
+      }
       trace.push("speak_end");
       setState("idle");
       tryFlushRelisten();
+      if (activeTurnTiming && !activeTurnTiming.flushed && !pendingRelisten && relistenTimer === null) {
+        flushTurnTiming(activeTurnTiming);
+        activeTurnTiming = null;
+      }
     }
   }
 
@@ -380,6 +437,12 @@
     }
 
     var speechId = ++currentSpeechId;
+    if (activeTurnTiming) {
+      if (activeTurnTiming.speak_called === null) {
+        activeTurnTiming.speak_called = nowMs();
+      }
+      activeTurnTiming.speechId = speechId;
+    }
     isSpeaking = true;
     pendingRelisten = shouldRelisten;
     trace.push("speak_start");
@@ -387,6 +450,9 @@
     safeCall(callbacks.onSpeak, msg);
 
     if (options.dryRun) {
+      if (activeTurnTiming && activeTurnTiming.speechId === speechId) {
+        activeTurnTiming.speak_started = nowMs();
+      }
       if (!options.holdSpeech) {
         finishSpeech(speechId);
       } else {
@@ -416,6 +482,11 @@
           utterance.voice = cachedHindiVoice;
         }
         currentUtterance = utterance;
+        utterance.onstart = function () {
+          if (currentUtterance === utterance && activeTurnTiming && activeTurnTiming.speechId === speechId) {
+            activeTurnTiming.speak_started = nowMs();
+          }
+        };
         utterance.onend = function () {
           if (currentUtterance === utterance) {
             currentUtterance = null;
@@ -438,7 +509,7 @@
     }
   }
 
-  function startListening() {
+  function startListening(isRelisten) {
     // Secure check MUST run before creating any recognition instance or virtual session.
     if (options.forceInsecure === true || (!options.dryRun && typeof global !== "undefined" && global.isSecureContext === false)) {
       setState("idle");
@@ -473,6 +544,15 @@
     finalAcceptedThisSession = false;
     listenStoppedThisSession = false;
     fatalErrorEmittedThisSession = false;
+
+    if (activeTurnTiming && !activeTurnTiming.flushed) {
+      if (isRelisten === true) {
+        activeTurnTiming.mic_restarted = nowMs();
+      }
+      flushTurnTiming(activeTurnTiming);
+      activeTurnTiming = null;
+    }
+    sessionTiming = { mic_start: nowMs(), first_interim: null };
 
     if (options.dryRun) {
       activeSession = { id: sid, dryRun: true, recognition: null };
@@ -749,6 +829,9 @@
     if (topAlts.length === 0) return;
 
     if (!isFinal) {
+      if (sessionTiming && sessionTiming.first_interim === null) {
+        sessionTiming.first_interim = nowMs();
+      }
       safeCall(callbacks.onInterim, topAlts[0].transcript);
       return;
     }
@@ -869,7 +952,11 @@
 
   function parseInput(inputText) {
     var ctx = resolveContext();
-    return global.VV_Parser.parseCommand(inputText, ctx);
+    var res = global.VV_Parser.parseCommand(inputText, ctx);
+    if (activeTurnTiming) {
+      activeTurnTiming.parse_done = nowMs();
+    }
+    return res;
   }
 
   function processQuestion(parsed, source) {
@@ -965,153 +1052,491 @@
     setState("idle");
   }
 
+  function levenshtein(a, b) {
+    var m = a.length;
+    var n = b.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    var prev = [];
+    for (var j = 0; j <= n; j++) prev[j] = j;
+    for (var i = 1; i <= m; i++) {
+      var curr = [i];
+      for (var k = 1; k <= n; k++) {
+        var cost = a.charAt(i - 1) === b.charAt(k - 1) ? 0 : 1;
+        curr[k] = Math.min(curr[k - 1] + 1, prev[k] + 1, prev[k - 1] + cost);
+      }
+      prev = curr;
+    }
+    return prev[n];
+  }
+
+  function toPhonetic(word) {
+    if (global.VV_Parser && typeof global.VV_Parser.phoneticKey === "function") {
+      return global.VV_Parser.phoneticKey(word);
+    }
+    return String(word || "").toLowerCase();
+  }
+
+  function matchCandidateFromAnswer(inputText, candidates) {
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    var raw = String(inputText || "").trim();
+    if (!raw) return null;
+
+    var tokens = raw
+      .toLowerCase()
+      .replace(/[?!।.,\-"'():;\/\\]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    // 1. Ordinal selection: pehla/doosra, first/second, 1/2
+    var ORD_MAP = {
+      "1": 0, "१": 0, first: 0, pehla: 0, pehle: 0, pahla: 0, pahle: 0, ek: 0, "एक": 0, "पहला": 0, "पहले": 0,
+      "2": 1, "२": 1, second: 1, doosra: 1, dusra: 1, doosre: 1, dusre: 1, "do": 1, "दो": 1, "दूसरा": 1, "दूसरे": 1,
+      "3": 2, "३": 2, third: 2, teesra: 2, tisra: 2, teen: 2, "तीन": 2, "तीसरा": 2
+    };
+    for (var oi = 0; oi < tokens.length; oi++) {
+      if (Object.prototype.hasOwnProperty.call(ORD_MAP, tokens[oi])) {
+        var idx = ORD_MAP[tokens[oi]];
+        if (idx >= 0 && idx < candidates.length) {
+          return candidates[idx];
+        }
+      }
+    }
+
+    // 2. Token + phonetic fuzzy matching against CANDIDATES only
+    var SKIP_WORDS = {
+      ji: true, bhaiya: true, bhai: true, sahab: true, ko: true, ka: true, ki: true, ke: true,
+      ne: true, hai: true, hain: true, "जी": true, "भैया": true, "को": true, "का": true, "है": true
+    };
+    var ansKeys = [];
+    for (var ai = 0; ai < tokens.length; ai++) {
+      if (SKIP_WORDS[tokens[ai]]) continue;
+      var pk = toPhonetic(tokens[ai]);
+      if (pk) ansKeys.push(pk);
+    }
+    if (ansKeys.length === 0) return null;
+
+    var bestCand = null;
+    var bestScore = 0;
+    var secondScore = 0;
+
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var cand = candidates[ci];
+      var forms = [String(cand.name || "")];
+      if (Array.isArray(cand.aliases)) {
+        for (var al = 0; al < cand.aliases.length; al++) {
+          if (cand.aliases[al]) forms.push(String(cand.aliases[al]));
+        }
+      }
+
+      var candScore = 0;
+      for (var fi = 0; fi < forms.length; fi++) {
+        var words = forms[fi].trim().toLowerCase().split(/\s+/).filter(Boolean);
+        var wKeys = words.map(toPhonetic);
+        var formScore = 0;
+        for (var k = 0; k < ansKeys.length; k++) {
+          var ak = ansKeys[k];
+          var exactIdx = wKeys.indexOf(ak);
+          if (exactIdx !== -1) {
+            formScore += 10 + (exactIdx === wKeys.length - 1 ? 2 : 0);
+          } else {
+            var bestFuzzy = 0;
+            for (var wk = 0; wk < wKeys.length; wk++) {
+              if (ak.length >= 2 && wKeys[wk].length >= 2 && levenshtein(ak, wKeys[wk]) <= 1) {
+                bestFuzzy = 3;
+                break;
+              }
+            }
+            formScore += bestFuzzy;
+          }
+        }
+        if (formScore > candScore) candScore = formScore;
+      }
+
+      if (candScore > bestScore) {
+        secondScore = bestScore;
+        bestScore = candScore;
+        bestCand = cand;
+      } else if (candScore > secondScore) {
+        secondScore = candScore;
+      }
+    }
+
+    if (bestScore >= 10 && bestScore > secondScore) {
+      return bestCand;
+    }
+    return null;
+  }
+
+  function getQuestionType(parsed) {
+    if (isTotalMismatch(parsed)) return "total_mismatch";
+    var needs = Array.isArray(parsed && parsed.needs) ? parsed.needs : [];
+    if (needs.indexOf("customer") !== -1) return "customer";
+    if (needs.indexOf("type") !== -1) return "type";
+    if (needs.indexOf("rate") !== -1) return "rate";
+    if (needs.indexOf("amount") !== -1) return "amount";
+    return "clarify";
+  }
+
+  function recomputeNextQuestion(parsed) {
+    var needs = Array.isArray(parsed.needs) ? parsed.needs : [];
+    if (needs.length === 0) {
+      parsed.question = null;
+      return null;
+    }
+    if (needs.indexOf("customer") !== -1) {
+      var cands = parsed.customer && Array.isArray(parsed.customer.candidates) ? parsed.customer.candidates : [];
+      if (cands.length > 1) {
+        parsed.question =
+          "Kaun sa " +
+          ((parsed.customer && parsed.customer.spokenName) || "Customer") +
+          "? " +
+          cands.map(function (c) { return c.name; }).join(" ya ") +
+          "?";
+      } else {
+        parsed.question = "Customer ka naam kya hai?";
+      }
+    } else if (needs.indexOf("type") !== -1) {
+      parsed.question = "Udhaar ya payment?";
+    } else if (needs.indexOf("amount") !== -1) {
+      parsed.question = "Sahi amount kitna hai?";
+    } else if (needs.indexOf("rate") !== -1) {
+      var missingItem = null;
+      if (Array.isArray(parsed.items)) {
+        for (var i = 0; i < parsed.items.length; i++) {
+          if (!parsed.items[i].rate || parsed.items[i].rate <= 0) {
+            missingItem = parsed.items[i];
+            break;
+          }
+        }
+      }
+      parsed.question = (missingItem ? missingItem.name : "Item") + " ka rate kitna hai?";
+    }
+    return parsed.question;
+  }
+
+  function isFullNewSentence(directParsed) {
+    if (!directParsed) return false;
+    if (directParsed.intent === "undo" || directParsed.intent.indexOf("query_") === 0) return true;
+    if (
+      (directParsed.intent === "udhaar" ||
+        directParsed.intent === "payment" ||
+        directParsed.intent === "cash_sale") &&
+      directParsed.needs.length === 0 &&
+      !directParsed.question
+    ) {
+      return true;
+    }
+    if (directParsed.intent !== "unknown") return true;
+    if (directParsed.totalAmount > 0) return true;
+    if (Array.isArray(directParsed.items) && directParsed.items.length > 0) return true;
+    return false;
+  }
+
   function handleTranscript(text, meta) {
     var source = meta && meta.source === "voice" ? "voice" : "typed";
     var inputText = String(text == null ? "" : text);
 
+    if (activeTurnTiming && !activeTurnTiming.flushed) {
+      flushTurnTiming(activeTurnTiming);
+      activeTurnTiming = null;
+    }
+    activeTurnTiming = {
+      mic_start: sessionTiming ? sessionTiming.mic_start : null,
+      first_interim: sessionTiming ? sessionTiming.first_interim : null,
+      final_received: nowMs(),
+      parse_done: null,
+      speak_called: null,
+      speak_started: null,
+      speak_ended: null,
+      mic_restarted: null,
+      speechId: null,
+      flushed: false
+    };
+    sessionTiming = null;
+
     setState("processing");
     safeCall(callbacks.onFinal, inputText, source);
 
-    var directParsed = parseInput(inputText);
+    try {
+      var directParsed = parseInput(inputText);
 
-    // 1. Structured pending handler for total_mismatch
-    if (pending && pending.type === "total_mismatch") {
-      if (directParsed.intent === "confirm_yes" || directParsed.intent === "confirm_no") {
-        if (pending.askedCount >= 2) {
-          return openManualFromLoop(pending.parsed);
+      // 1. Handle structured pending question WITHOUT text gluing
+      if (pending) {
+        var utterances = Array.isArray(pending.utterances) ? pending.utterances.slice() : [];
+        utterances.push(inputText);
+
+        // 1a. total_mismatch
+        if (pending.type === "total_mismatch") {
+          if (directParsed.intent === "confirm_yes" || directParsed.intent === "confirm_no") {
+            if (pending.askedCount >= 2) {
+              pending.parsed.transcripts = utterances;
+              return openManualFromLoop(pending.parsed);
+            }
+            pending.askedCount += 1;
+            pending.utterances = utterances;
+            return processQuestion(pending.parsed, source);
+          }
+
+          var hasCust = Boolean(
+            directParsed.customer &&
+              (directParsed.customer.matched ||
+                (Array.isArray(directParsed.customer.candidates) &&
+                  directParsed.customer.candidates.length > 0))
+          );
+          var hasProd = Boolean(Array.isArray(directParsed.items) && directParsed.items.length > 0);
+          var isDirectAction =
+            directParsed.intent === "undo" ||
+            directParsed.intent.indexOf("query_") === 0 ||
+            ((directParsed.intent === "udhaar" ||
+              directParsed.intent === "payment" ||
+              directParsed.intent === "cash_sale") &&
+              directParsed.needs.length === 0 &&
+              !directParsed.question);
+
+          if (hasCust || hasProd || isDirectAction) {
+            pending = null;
+          } else {
+            var extractedAmt = extractStandaloneAmount(directParsed);
+            if (extractedAmt !== null && extractedAmt > 0) {
+              var patched = pending.parsed;
+              patched.totalAmount = extractedAmt;
+              patched.totalOverridden = true;
+              if (patched.intent === "udhaar") {
+                patched.creditAmount = extractedAmt;
+                patched.cashAmount = 0;
+              } else if (patched.intent === "cash_sale") {
+                patched.cashAmount = extractedAmt;
+                patched.creditAmount = 0;
+              } else if (patched.intent === "payment") {
+                patched.cashAmount = 0;
+                patched.creditAmount = 0;
+              }
+              patched.needs = [];
+              patched.question = null;
+              patched.transcripts = utterances;
+              pending = null;
+              return processParsed(patched, source);
+            }
+
+            if (pending.askedCount >= 2) {
+              pending.parsed.transcripts = utterances;
+              return openManualFromLoop(pending.parsed);
+            }
+            pending.askedCount += 1;
+            pending.utterances = utterances;
+            return processQuestion(pending.parsed, source);
+          }
+        } else {
+          // 1b. Other question types: customer, type, rate, amount
+          // Allow confirm_yes/no/undo/query or a full new sentence to break out and parse fresh
+          if (
+            directParsed.intent === "confirm_yes" ||
+            directParsed.intent === "confirm_no" ||
+            isFullNewSentence(directParsed)
+          ) {
+            // Special case: while waiting for "type" ("Udhaar ya payment?"), a single keyword "udhaar"/"payment"/"nakad" resolves pending!
+            var normTypeTokens = String(directParsed.normalizedText || "").trim().split(/\s+/).filter(Boolean);
+            var isTypeAnswerOnly =
+              pending.type === "type" &&
+              normTypeTokens.length <= 2 &&
+              directParsed.totalAmount === 0 &&
+              (!directParsed.items || directParsed.items.length === 0) &&
+              (!directParsed.customer || (!directParsed.customer.matched && directParsed.customer.candidates.length === 0)) &&
+              (normTypeTokens.indexOf("udhaar") !== -1 ||
+                normTypeTokens.indexOf("payment") !== -1 ||
+                normTypeTokens.indexOf("nakad") !== -1);
+
+            if (!isTypeAnswerOnly) {
+              pending = null;
+            }
+          }
+
+          if (pending) {
+            var patchedDraft = pending.parsed;
+            var fieldResolved = false;
+
+            if (pending.type === "customer") {
+              var cands =
+                patchedDraft.customer && Array.isArray(patchedDraft.customer.candidates)
+                  ? patchedDraft.customer.candidates
+                  : [];
+              if (cands.length > 1) {
+                var picked = matchCandidateFromAnswer(inputText, cands);
+                if (picked) {
+                  patchedDraft.customer = {
+                    matched: picked,
+                    candidates: [picked],
+                    spokenName: patchedDraft.customer.spokenName || picked.name
+                  };
+                  patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "customer"; });
+                  fieldResolved = true;
+                }
+              } else if (directParsed.customer) {
+                if (directParsed.customer.matched) {
+                  patchedDraft.customer = directParsed.customer;
+                  patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "customer"; });
+                  fieldResolved = true;
+                } else if (directParsed.customer.candidates && directParsed.customer.candidates.length > 1) {
+                  patchedDraft.customer = directParsed.customer;
+                }
+              }
+            } else if (pending.type === "type") {
+              var tWords = String(directParsed.normalizedText || "").trim().split(/\s+/).filter(Boolean);
+              if (tWords.indexOf("udhaar") !== -1) {
+                patchedDraft.intent = "udhaar";
+                patchedDraft.creditAmount = patchedDraft.totalAmount;
+                patchedDraft.cashAmount = 0;
+                patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "type"; });
+                fieldResolved = true;
+              } else if (tWords.indexOf("payment") !== -1) {
+                patchedDraft.intent = "payment";
+                patchedDraft.cashAmount = 0;
+                patchedDraft.creditAmount = 0;
+                patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "type"; });
+                fieldResolved = true;
+              } else if (tWords.indexOf("nakad") !== -1) {
+                patchedDraft.intent = "cash_sale";
+                patchedDraft.cashAmount = patchedDraft.totalAmount;
+                patchedDraft.creditAmount = 0;
+                patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "type"; });
+                fieldResolved = true;
+              }
+            } else if (pending.type === "rate") {
+              var rateAmt = extractStandaloneAmount(directParsed);
+              if (rateAmt === null && directParsed.totalAmount > 0 && directParsed.items.length === 0) {
+                rateAmt = directParsed.totalAmount;
+              }
+              if (rateAmt !== null && rateAmt > 0 && Array.isArray(patchedDraft.items)) {
+                var newItemsTotal = 0;
+                for (var ri = 0; ri < patchedDraft.items.length; ri++) {
+                  var rItem = patchedDraft.items[ri];
+                  if (!rItem.rate || rItem.rate <= 0) {
+                    rItem.rate = rateAmt;
+                  }
+                  rItem.amount = rItem.qty * rItem.rate;
+                  newItemsTotal += rItem.amount;
+                }
+                patchedDraft.itemsTotal = newItemsTotal;
+                if (!patchedDraft.totalAmount || patchedDraft.totalAmount <= 0) {
+                  patchedDraft.totalAmount = newItemsTotal;
+                }
+                if (patchedDraft.intent === "cash_sale") {
+                  patchedDraft.cashAmount = patchedDraft.totalAmount;
+                  patchedDraft.creditAmount = 0;
+                } else if (patchedDraft.intent === "udhaar") {
+                  patchedDraft.creditAmount = patchedDraft.totalAmount;
+                  patchedDraft.cashAmount = 0;
+                }
+                patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "rate"; });
+                fieldResolved = true;
+              }
+            } else if (pending.type === "amount") {
+              var newAmt = extractStandaloneAmount(directParsed);
+              if (newAmt !== null && newAmt > 0) {
+                patchedDraft.totalAmount = newAmt;
+                if (patchedDraft.intent === "udhaar") {
+                  patchedDraft.creditAmount = newAmt;
+                  patchedDraft.cashAmount = 0;
+                } else if (patchedDraft.intent === "cash_sale") {
+                  patchedDraft.cashAmount = newAmt;
+                  patchedDraft.creditAmount = 0;
+                }
+                patchedDraft.needs = patchedDraft.needs.filter(function (n) { return n !== "amount"; });
+                fieldResolved = true;
+              }
+            }
+
+            if (fieldResolved) {
+              patchedDraft.transcripts = utterances;
+              var remainingQ = recomputeNextQuestion(patchedDraft);
+              if (!remainingQ && (!patchedDraft.needs || patchedDraft.needs.length === 0)) {
+                pending = null;
+                return processParsed(patchedDraft, source);
+              }
+              var remType = getQuestionType(patchedDraft);
+              if (remainingQ === pending.question) {
+                if (pending.askedCount >= 2) {
+                  return openManualFromLoop(patchedDraft);
+                }
+                pending = {
+                  type: remType,
+                  parsed: patchedDraft,
+                  utterances: utterances,
+                  question: remainingQ,
+                  askedCount: pending.askedCount + 1
+                };
+              } else {
+                pending = {
+                  type: remType,
+                  parsed: patchedDraft,
+                  utterances: utterances,
+                  question: remainingQ,
+                  askedCount: 1
+                };
+              }
+              return processQuestion(patchedDraft, source);
+            }
+
+            // Did not resolve pending field
+            if (pending.askedCount >= 2) {
+              patchedDraft.transcripts = utterances;
+              return openManualFromLoop(patchedDraft);
+            }
+            pending.askedCount += 1;
+            pending.utterances = utterances;
+            return processQuestion(patchedDraft, source);
+          }
         }
-        pending.askedCount += 1;
-        return processQuestion(pending.parsed, source);
       }
 
-      var hasCust = Boolean(
-        directParsed.customer &&
-          (directParsed.customer.matched ||
-            (Array.isArray(directParsed.customer.candidates) &&
-              directParsed.customer.candidates.length > 0))
-      );
-      var hasProd = Boolean(Array.isArray(directParsed.items) && directParsed.items.length > 0);
-      var isDirectAction =
+      // 2. Check if direct input is a complete command, confirm, undo, or query
+      if (
+        directParsed.intent === "confirm_yes" ||
+        directParsed.intent === "confirm_no" ||
         directParsed.intent === "undo" ||
         directParsed.intent.indexOf("query_") === 0 ||
         ((directParsed.intent === "udhaar" ||
           directParsed.intent === "payment" ||
           directParsed.intent === "cash_sale") &&
           directParsed.needs.length === 0 &&
-          !directParsed.question);
-
-      if (hasCust || hasProd || isDirectAction) {
-        pending = null;
-      } else {
-        var extractedAmt = extractStandaloneAmount(directParsed);
-        if (extractedAmt !== null && extractedAmt > 0) {
-          var patched = pending.parsed;
-          patched.totalAmount = extractedAmt;
-          patched.totalOverridden = true;
-          if (patched.intent === "udhaar") {
-            patched.creditAmount = extractedAmt;
-            patched.cashAmount = 0;
-          } else if (patched.intent === "cash_sale") {
-            patched.cashAmount = extractedAmt;
-            patched.creditAmount = 0;
-          } else if (patched.intent === "payment") {
-            patched.cashAmount = 0;
-            patched.creditAmount = 0;
-          }
-          patched.needs = [];
-          patched.question = null;
-          pending = null;
-          return processParsed(patched, source);
-        }
-
-        if (pending.askedCount >= 2) {
-          return openManualFromLoop(pending.parsed);
-        }
-        pending.askedCount += 1;
-        return processQuestion(pending.parsed, source);
-      }
-    }
-
-    // 2. Check if direct input is a complete command, confirm, undo, or query
-    if (
-      directParsed.intent === "confirm_yes" ||
-      directParsed.intent === "confirm_no" ||
-      directParsed.intent === "undo" ||
-      directParsed.intent.indexOf("query_") === 0 ||
-      ((directParsed.intent === "udhaar" ||
-        directParsed.intent === "payment" ||
-        directParsed.intent === "cash_sale") &&
-        directParsed.needs.length === 0 &&
-        !directParsed.question)
-    ) {
-      pending = null;
-      return processParsed(directParsed, source);
-    }
-
-    // 3. If there is a pending clarify question, merge safely with loop & length guards
-    if (pending) {
-      var mergedText = pending.text + " " + inputText;
-      if (mergedText.length > 200) {
-        return openManualFromLoop(pending.parsed);
-      }
-
-      var mergedParsed = parseInput(mergedText);
-
-      if (
-        mergedParsed.intent !== "unknown" &&
-        mergedParsed.needs.length === 0 &&
-        !mergedParsed.question
+          !directParsed.question)
       ) {
         pending = null;
-        return processParsed(mergedParsed, source);
-      } else if (mergedParsed.needs.length > 0 || mergedParsed.question !== null) {
-        var nextQ = mergedParsed.question || "Poori jaankari nahi mili. Dobara boliye.";
-        var nextType = isTotalMismatch(mergedParsed) ? "total_mismatch" : "clarify";
-        if (nextQ === pending.question) {
-          if (pending.askedCount >= 2) {
-            return openManualFromLoop(mergedParsed);
-          }
-          pending = {
-            type: nextType,
-            parsed: mergedParsed,
-            text: mergedText,
-            question: nextQ,
-            askedCount: pending.askedCount + 1
-          };
-        } else {
-          pending = {
-            type: nextType,
-            parsed: mergedParsed,
-            text: mergedText,
-            question: nextQ,
-            askedCount: 1
-          };
+        if (
+          directParsed.intent === "udhaar" ||
+          directParsed.intent === "payment" ||
+          directParsed.intent === "cash_sale"
+        ) {
+          directParsed.transcripts = [inputText];
         }
-        return processQuestion(mergedParsed, source);
-      } else {
-        if (pending.askedCount >= 2) {
-          return openManualFromLoop(pending.parsed);
-        }
-        pending = null;
+        return processParsed(directParsed, source);
+      }
+
+      // 3. If direct parsed has a question, save structured pending
+      if (directParsed.needs.length > 0 || directParsed.question !== null) {
+        var qText = directParsed.question || "Poori jaankari nahi mili. Dobara boliye.";
+        directParsed.transcripts = [inputText];
+        pending = {
+          type: getQuestionType(directParsed),
+          parsed: directParsed,
+          utterances: [inputText],
+          question: qText,
+          askedCount: 1
+        };
+        return processQuestion(directParsed, source);
+      }
+
+      // 4. Unparsed or standard failure
+      pending = null;
+      return processParsed(directParsed, source);
+    } finally {
+      if (activeTurnTiming && !activeTurnTiming.flushed && !isSpeaking && !pendingRelisten && relistenTimer === null) {
+        flushTurnTiming(activeTurnTiming);
+        activeTurnTiming = null;
       }
     }
-
-    // 4. If direct parsed has a question, save structured pending
-    if (directParsed.needs.length > 0 || directParsed.question !== null) {
-      var qText = directParsed.question || "Poori jaankari nahi mili. Dobara boliye.";
-      pending = {
-        type: isTotalMismatch(directParsed) ? "total_mismatch" : "clarify",
-        parsed: directParsed,
-        text: inputText,
-        question: qText,
-        askedCount: 1
-      };
-      return processQuestion(directParsed, source);
-    }
-
-    // 5. Unparsed or standard failure
-    pending = null;
-    return processParsed(directParsed, source);
   }
 
   function handleTypedInput(text) {
@@ -1224,6 +1649,8 @@
 
     draft = null;
     pending = null;
+    sessionTiming = null;
+    activeTurnTiming = null;
     mode = "command";
     failureCount = 0;
     fastBounceCount = 0;

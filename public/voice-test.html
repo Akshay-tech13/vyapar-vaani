@@ -196,6 +196,7 @@
       <button id="nahi-btn" type="button" class="danger">Nahi</button>
       <button id="reset-manual-btn" type="button">Reset</button>
     </div>
+    <div id="candidate-buttons" class="controls" style="display: none;"></div>
     <div style="margin-bottom: 12px;">
       <div class="label">Live Transcript</div>
       <div id="live-transcript" class="log-box" style="min-height: 44px;"></div>
@@ -233,11 +234,11 @@
 
       var TEST_CONTEXT = {
         customers: [
-          { id: "c1", name: "Ramesh Sharma" },
-          { id: "c2", name: "Ramesh Verma" },
-          { id: "c3", name: "Suresh Gupta" },
-          { id: "c4", name: "Mohan Lal" },
-          { id: "c5", name: "Sunita Devi" }
+          { id: "c1", name: "Ramesh Sharma", aliases: ["रमेश शर्मा", "रमेश"] },
+          { id: "c2", name: "Ramesh Verma", aliases: ["रमेश वर्मा", "रमेश"] },
+          { id: "c3", name: "Suresh Gupta", aliases: ["सुरेश गुप्ता", "सुरेश"] },
+          { id: "c4", name: "Mohan Lal", aliases: ["मोहन लाल", "मोहन"] },
+          { id: "c5", name: "Sunita Devi", aliases: ["सुनीता देवी", "सुनीता"] }
         ],
         products: [
           { id: "p1", name: "Cheeni", unit: "kg", price: 50, aliases: [] },
@@ -264,11 +265,43 @@
       var haanBtn = document.getElementById("haan-btn");
       var nahiBtn = document.getElementById("nahi-btn");
       var resetManualBtn = document.getElementById("reset-manual-btn");
+      var candidateButtonsEl = document.getElementById("candidate-buttons");
       var runTestsBtn = document.getElementById("run-tests-btn");
       var bannerEl = document.getElementById("summary-banner");
       var tbodyEl = document.getElementById("test-results");
 
       var isSuiteRunning = false;
+
+      function renderCandidateButtons(parsed) {
+        candidateButtonsEl.innerHTML = "";
+        var cands =
+          parsed &&
+          parsed.customer &&
+          !parsed.customer.matched &&
+          Array.isArray(parsed.customer.candidates)
+            ? parsed.customer.candidates
+            : [];
+        if (cands.length > 1) {
+          candidateButtonsEl.style.display = "flex";
+          for (var i = 0; i < cands.length; i++) {
+            (function (cand) {
+              var btn = document.createElement("button");
+              btn.type = "button";
+              btn.textContent = cand.name;
+              btn.addEventListener("click", function () {
+                if (!isSuiteRunning) {
+                  candidateButtonsEl.innerHTML = "";
+                  candidateButtonsEl.style.display = "none";
+                  window.VV_Speech.handleTypedInput(cand.name);
+                }
+              });
+              candidateButtonsEl.appendChild(btn);
+            })(cands[i]);
+          }
+        } else {
+          candidateButtonsEl.style.display = "none";
+        }
+      }
 
       function appendJsonLog(tag, payload) {
         var line = "[" + tag + "] " + (typeof payload === "string" ? payload : JSON.stringify(payload));
@@ -302,14 +335,17 @@
           },
           onParsed: function (parsed, src) {
             appendJsonLog("onParsed", { source: src, parsed: parsed });
+            renderCandidateButtons(parsed);
             refreshManualPanelStatus();
           },
           onReadback: function (rb) {
             appendJsonLog("onReadback", rb);
+            renderCandidateButtons(null);
             refreshManualPanelStatus();
           },
-          onQuestion: function (q) {
+          onQuestion: function (q, parsed) {
             appendJsonLog("onQuestion", q);
+            renderCandidateButtons(parsed);
             refreshManualPanelStatus();
           },
           onSpeak: function (txt) {
@@ -318,10 +354,12 @@
           },
           onConfirm: function (draft) {
             appendJsonLog("onConfirm", draft);
+            renderCandidateButtons(null);
             refreshManualPanelStatus();
           },
           onReject: function (draft) {
             appendJsonLog("onReject", draft);
+            renderCandidateButtons(null);
             refreshManualPanelStatus();
           },
           onUndo: function () {
@@ -334,11 +372,15 @@
           },
           onManualFallback: function () {
             appendJsonLog("onManualFallback", "switched to manual entry");
+            renderCandidateButtons(null);
             refreshManualPanelStatus();
           },
           onError: function (msg) {
             appendJsonLog("onError", msg);
             refreshManualPanelStatus();
+          },
+          onTiming: function (line) {
+            jsonLogEl.textContent = (line + "\n" + jsonLogEl.textContent).slice(0, 6000);
           }
         });
         refreshManualPanelStatus();
@@ -371,6 +413,7 @@
           window.VV_Speech.reset();
           liveTranscriptEl.textContent = "";
           jsonLogEl.textContent = "";
+          renderCandidateButtons(null);
           refreshManualPanelStatus();
         }
       });
@@ -1551,6 +1594,104 @@
             assertEq(window.VV_Speech.getDraft().customer.matched.name, "Mohan Lal", "new customer Mohan Lal");
             assertEq(window.VV_Speech.getDraft().totalAmount, 100, "new total 100");
             assertEq(logs.confirms.length, 0, "ledger unchanged until haan");
+          }
+        },
+
+        // W. Voice Understanding & Candidate Pick (6)
+        {
+          id: "W1",
+          section: "Voice Understanding",
+          desc: "Ramesh 300 rs udhaar then उमेश शर्मा -> Ramesh Sharma selected, readback, no 2nd question",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Ramesh 300 rs udhaar");
+            assertEq(logs.questions.length, 1, "1st question");
+            window.VV_Speech.handleTypedInput("उमेश शर्मा");
+            assertEq(logs.questions.length, 1, "no second question");
+            assertEq(logs.readbacks.length, 1, "readback emitted");
+            assertEq(logs.readbacks[0], "Ramesh Sharma, 300 rupaye udhaar, sahi hai?", "readback");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Ramesh Sharma", "selected Ramesh Sharma");
+            assertEq(logs.confirms.length, 0, "not saved before haan");
+          }
+        },
+        {
+          id: "W2",
+          section: "Voice Understanding",
+          desc: "Ramesh 300 rs udhaar then वर्मा -> Ramesh Verma selected",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Ramesh 300 rs udhaar");
+            window.VV_Speech.handleTypedInput("वर्मा");
+            assertEq(logs.questions.length, 1, "no second question");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Ramesh Verma", "selected Ramesh Verma");
+            assertEq(logs.readbacks[0], "Ramesh Verma, 300 rupaye udhaar, sahi hai?", "readback");
+          }
+        },
+        {
+          id: "W3",
+          section: "Voice Understanding",
+          desc: "Ramesh 300 rs udhaar then doosra -> Ramesh Verma selected",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Ramesh 300 rs udhaar");
+            window.VV_Speech.handleTypedInput("doosra");
+            assertEq(logs.questions.length, 1, "no second question");
+            assertEq(window.VV_Speech.getDraft().customer.matched.name, "Ramesh Verma", "selected 2nd candidate");
+            assertEq(logs.readbacks[0], "Ramesh Verma, 300 rupaye udhaar, sahi hai?", "readback");
+          }
+        },
+        {
+          id: "W4",
+          section: "Voice Understanding",
+          desc: "रमेश विश्वकर्मा उधर आईएस 300 -> udhaar 300 with customer question, no failure",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("रमेश विश्वकर्मा उधर आईएस 300");
+            assertEq(logs.failures.length, 0, "no failure");
+            assertEq(window.VV_Speech.getFailureCount(), 0, "failureCount 0");
+            assertEq(logs.questions.length, 1, "customer question asked");
+            assertEq(logs.parsed[0].parsed.intent, "udhaar", "intent udhaar");
+            assertEq(logs.parsed[0].parsed.totalAmount, 300, "totalAmount 300");
+            assertEq(logs.confirms.length, 0, "never auto-saved");
+          }
+        },
+        {
+          id: "W5",
+          section: "Voice Understanding",
+          desc: "shi hai with a draft -> confirm",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar");
+            window.VV_Speech.handleTypedInput("shi hai");
+            assertEq(logs.confirms.length, 1, "confirmed with shi hai");
+            assertEq(window.VV_Speech.getMode(), "command", "back to command mode");
+            assertEq(window.VV_Speech.getDraft(), null, "draft cleared");
+          }
+        },
+        {
+          id: "W6",
+          section: "Voice Understanding",
+          desc: "after W1 stored transcript array contains each raw utterance and no merged string",
+          run: function () {
+            var logs = setupDryRun();
+            window.VV_Speech.handleTypedInput("Ramesh 300 rs udhaar");
+            window.VV_Speech.handleTypedInput("उमेश शर्मा");
+            var draftTranscripts = window.VV_Speech.getDraft().transcripts;
+            assert(Array.isArray(draftTranscripts), "draft.transcripts is array");
+            assertEq(draftTranscripts.length, 2, "two separate utterances");
+            assertEq(draftTranscripts[0], "Ramesh 300 rs udhaar", "utterance 0");
+            assertEq(draftTranscripts[1], "उमेश शर्मा", "utterance 1");
+            for (var i = 0; i < draftTranscripts.length; i++) {
+              assert(
+                draftTranscripts[i].indexOf("Ramesh 300 rs udhaar उमेश शर्मा") === -1,
+                "no merged string"
+              );
+            }
+            window.VV_Speech.handleTypedInput("shi hai");
+            assertEq(logs.confirms.length, 1, "confirmed");
+            assertEq(logs.confirms[0].transcripts.length, 2, "confirmed transcripts kept");
+            assertEq(logs.confirms[0].transcripts[0], "Ramesh 300 rs udhaar", "confirmed utterance 0");
+            assertEq(logs.confirms[0].transcripts[1], "उमेश शर्मा", "confirmed utterance 1");
           }
         }
       ];

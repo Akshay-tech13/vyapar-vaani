@@ -33,6 +33,7 @@
     udhari: "udhaar",
     "उधार": "udhaar",
     "उधर": "udhaar",
+    "उदार": "udhaar",
     "उधारी": "udhaar",
     // nakad
     nakad: "nakad",
@@ -47,6 +48,9 @@
     rupees: "rupaye",
     rs: "rupaye",
     "₹": "rupaye",
+    "रु": "rupaye",
+    "आरएस": "rupaye",
+    "आईएस": "rupaye",
     "रुपये": "rupaye",
     "रुपए": "rupaye",
     "रूपये": "rupaye",
@@ -131,14 +135,17 @@
     "ठीक": "theek",
     sahi: "sahi",
     shi: "sahi",
+    sai: "sahi",
     "सही": "sahi",
     hai: "hai",
     "है": "hai",
     // nahi
     nahi: "nahi",
     nahin: "nahi",
+    nai: "nahi",
     "नहीं": "nahi",
     "नही": "nahi",
+    "गलत": "galat",
     // pichhla
     pichhla: "pichhla",
     pichla: "pichhla",
@@ -518,8 +525,8 @@
   function normalizeAndTokenize(inputText) {
     var text = convertDevanagariDigits(String(inputText || ""));
 
-    // Replace currency symbol ₹ with padded rupaye token before splitting
-    text = text.replace(/₹/g, " rupaye ");
+    // Replace currency symbol ₹ and two-word "आर एस" with padded rupaye token before splitting
+    text = text.replace(/₹/g, " rupaye ").replace(/आर\s+एस/g, " rupaye ");
 
     // Lowercase Latin characters while tracking original forms per word later
     var originalClean = text.replace(/,/g, " | ");
@@ -909,11 +916,25 @@
   function matchCustomers(tokens, usedMask, customers) {
     var custList = Array.isArray(customers) ? customers : [];
     var custInfos = custList.map(function (c) {
+      var forms = [String(c.name || "")];
+      if (Array.isArray(c.aliases)) {
+        for (var al = 0; al < c.aliases.length; al++) {
+          if (c.aliases[al]) forms.push(String(c.aliases[al]));
+        }
+      }
+      var formWordKeys = [];
+      for (var f = 0; f < forms.length; f++) {
+        var fw = forms[f].trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (fw.length > 0) {
+          formWordKeys.push(fw.map(phoneticKey));
+        }
+      }
       var words = String(c.name || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
       return {
         customer: c,
         words: words,
         wordKeys: words.map(phoneticKey),
+        formWordKeys: formWordKeys,
         fullKey: phoneticKey(words.join(""))
       };
     });
@@ -938,13 +959,20 @@
       var twoWordMatches = [];
       for (var c = 0; c < custInfos.length; c++) {
         var info = custInfos[c];
-        if (info.wordKeys.length >= 2) {
-          for (var w = 0; w < info.wordKeys.length - 1; w++) {
-            if (info.wordKeys[w] === k1 && info.wordKeys[w + 1] === k2) {
-              twoWordMatches.push(info.customer);
-              break;
+        var matched2 = false;
+        for (var fi = 0; fi < info.formWordKeys.length && !matched2; fi++) {
+          var fk = info.formWordKeys[fi];
+          if (fk.length >= 2) {
+            for (var w = 0; w < fk.length - 1; w++) {
+              if (fk[w] === k1 && fk[w + 1] === k2) {
+                matched2 = true;
+                break;
+              }
             }
           }
+        }
+        if (matched2) {
+          twoWordMatches.push(info.customer);
         }
       }
 
@@ -968,7 +996,13 @@
       var singleMatches = [];
       for (var ci = 0; ci < custInfos.length; ci++) {
         var cInfo = custInfos[ci];
-        if (cInfo.wordKeys.indexOf(key) !== -1) {
+        var matched1 = false;
+        for (var f1 = 0; f1 < cInfo.formWordKeys.length && !matched1; f1++) {
+          if (cInfo.formWordKeys[f1].indexOf(key) !== -1) {
+            matched1 = true;
+          }
+        }
+        if (matched1) {
           singleMatches.push(cInfo.customer);
         }
       }
@@ -1673,6 +1707,7 @@
   }
 
   global.VV_Parser = {
-    parseCommand: parseCommand
+    parseCommand: parseCommand,
+    phoneticKey: phoneticKey
   };
 })(window);
