@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Store &amp; Ledger Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Store &amp; Ledger Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="parser.js"></script>
+  <script src="speech.js"></script>
+  <script src="seed.js"></script>
+  <script src="store.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var STORAGE_KEY = "vv_data_v1";
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+      var isRunning = false;
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function resetStorageForTest() {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (e) {}
+        window.VV_Store.resetDemoData();
+      }
+
+      function findCustomer(name) {
+        var list = window.VV_Store.getCustomers();
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name === name) return list[i];
+        }
+        return null;
+      }
+
+      function findProduct(name) {
+        var list = window.VV_Store.getProducts();
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name === name) return list[i];
+        }
+        return null;
+      }
+
+      function parseWithContext(text) {
+        return window.VV_Parser.parseCommand(text, window.VV_Store.getContext());
+      }
+
+      var TESTS = [
+        {
+          id: "S1",
+          section: "Seed",
+          desc: "Seeded balances (Suresh Gupta = 500, Mohan = 300, Ramesh Sharma = 450, others = 0, total = 1250)",
+          run: function () {
+            assertEq(findCustomer("Suresh Gupta").balance, 500, "Suresh Gupta");
+            assertEq(findCustomer("Suresh Gupta").status, "Pending", "Suresh status");
+            assertEq(findCustomer("Mohan Lal").balance, 300, "Mohan Lal");
+            assertEq(findCustomer("Ramesh Sharma").balance, 450, "Ramesh Sharma");
+            assertEq(findCustomer("Ramesh Verma").balance, 0, "Ramesh Verma");
+            assertEq(findCustomer("Ramesh Verma").status, "Settled", "Ramesh Verma status");
+            assertEq(findCustomer("Sunita Devi").balance, 0, "Sunita Devi");
+            assertEq(window.VV_Store.getTotalUdhaar(), 1250, "total udhaar");
+            var txs = window.VV_Store.getTransactions();
+            assertEq(txs.length, 3, "3 opening transactions");
+            assertEq(txs[0].transcript, "Opening balance (demo data)", "opening transcript");
+          }
+        },
+        {
+          id: "S2",
+          section: "Seed",
+          desc: "Seed Dal stock just above reorderLevel and 13 quickCommands in order",
+          run: function () {
+            var dal = findProduct("Dal");
+            assert(dal.stock > dal.reorderLevel, "Dal stock > reorderLevel");
+            assert(dal.stock - dal.reorderLevel <= 2, "Dal just above reorderLevel");
+            assertEq(window.VV_Seed.quickCommands.length, 13, "quickCommands count");
+            assertEq(
+              window.VV_Seed.quickCommands[0].text,
+              "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar",
+              "quickCommand 1"
+            );
+            assertEq(
+              window.VV_Seed.quickCommands[12].text,
+              "180 ka maal, 100 nakad, 50 udhaar",
+              "quickCommand 13"
+            );
+          }
+        },
+        {
+          id: "L1",
+          section: "Balances",
+          desc: "Udhaar raises balance and returns exact success message",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.message, "Udhaar add ho gaya.", "udhaar message");
+            assertEq(findCustomer("Suresh Gupta").balance, 850, "Suresh balance 850");
+            assertEq(res.transaction.balanceEffect, 350, "balanceEffect");
+            assertEq(res.transaction.transcript, cmd, "transcript");
+          }
+        },
+        {
+          id: "L2",
+          section: "Balances",
+          desc: "Payment lowers balance and returns exact success message",
+          run: function () {
+            var cmd = "Suresh bhaiya ne ek sau bees rupaye diye";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.message, "Payment mil gaya.", "payment message");
+            assertEq(findCustomer("Suresh Gupta").balance, 380, "Suresh balance 380");
+            assertEq(res.transaction.balanceEffect, -120, "balanceEffect");
+          }
+        },
+        {
+          id: "L3",
+          section: "Balances",
+          desc: "Exact payment sets customer status to Settled",
+          run: function () {
+            var cmd = "Suresh ne 500 rupaye diye";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            var suresh = findCustomer("Suresh Gupta");
+            assertEq(suresh.balance, 0, "balance 0");
+            assertEq(suresh.status, "Settled", "status Settled");
+          }
+        },
+        {
+          id: "L4",
+          section: "Balances",
+          desc: "Over-payment -> Advance status + warning 'payment exceeds balance'",
+          run: function () {
+            var cmd = "Suresh ne 700 rupaye diye";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            var suresh = findCustomer("Suresh Gupta");
+            assertEq(suresh.balance, -200, "negative balance -200");
+            assertEq(suresh.status, "Advance", "status Advance");
+            assert(res.warnings.indexOf("payment exceeds balance") !== -1, "warning present");
+            assert(res.transaction.warnings.indexOf("payment exceeds balance") !== -1, "tx warning present");
+            assertEq(window.VV_Store.getTotalUdhaar(), 750, "total udhaar sums only positive balances");
+          }
+        },
+        {
+          id: "L5",
+          section: "Balances",
+          desc: "Split entry raises balance only by the credit portion",
+          run: function () {
+            var cmd = "Mohan ko 180 ka maal, 100 nakad, 80 udhaar";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(findCustomer("Mohan Lal").balance, 380, "300 + 80 = 380");
+            assertEq(res.transaction.cashAmount, 100, "cashAmount 100");
+            assertEq(res.transaction.creditAmount, 80, "creditAmount 80");
+            assertEq(res.transaction.balanceEffect, 80, "balanceEffect 80");
+          }
+        },
+        {
+          id: "L6",
+          section: "Balances",
+          desc: "Cash sale changes no customer balance and sets customerId null",
+          run: function () {
+            var beforeTotal = window.VV_Store.getTotalUdhaar();
+            var cmd = "Aaj 12 packet aata beche, 40 rupaye packet";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.message, "Sale save ho gayi.", "sale message");
+            assertEq(res.transaction.type, "sale", "type sale");
+            assertEq(res.transaction.customerId, null, "customerId null");
+            assertEq(res.transaction.balanceEffect, 0, "balanceEffect 0");
+            assertEq(window.VV_Store.getTotalUdhaar(), beforeTotal, "udhaar unchanged");
+          }
+        },
+        {
+          id: "L7",
+          section: "Balances",
+          desc: "Sum of balanceEffect equals each customer's live balance",
+          run: function () {
+            var c1 = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            window.VV_Store.saveConfirmed(parseWithContext(c1), [c1]);
+            var c2 = "Suresh ne 150 rupaye diye";
+            window.VV_Store.saveConfirmed(parseWithContext(c2), [c2]);
+            var c3 = "Mohan ko 180 ka maal, 100 nakad, 80 udhaar";
+            window.VV_Store.saveConfirmed(parseWithContext(c3), [c3]);
+
+            var txs = window.VV_Store.getTransactions();
+            var customers = window.VV_Store.getCustomers();
+            for (var i = 0; i < customers.length; i++) {
+              var cust = customers[i];
+              var sum = 0;
+              for (var j = 0; j < txs.length; j++) {
+                if (txs[j].customerId === cust.id && txs[j].status === "saved") {
+                  sum += txs[j].balanceEffect;
+                }
+              }
+              assertEq(cust.balance, sum, "balance match for " + cust.name);
+            }
+          }
+        },
+        {
+          id: "K1",
+          section: "Stock",
+          desc: "Stock deduction on udhaar and cash sale",
+          run: function () {
+            var cheeniBefore = findProduct("Cheeni").stock;
+            var telBefore = findProduct("Tel").stock;
+            var aataBefore = findProduct("Aata").stock;
+
+            var cmd1 = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            window.VV_Store.saveConfirmed(parseWithContext(cmd1), [cmd1]);
+            assertEq(findProduct("Cheeni").stock, cheeniBefore - 2, "Cheeni reduced by 2");
+            assertEq(findProduct("Tel").stock, telBefore - 1, "Tel reduced by 1");
+
+            var cmd2 = "Aaj 12 packet aata beche, 40 rupaye packet";
+            window.VV_Store.saveConfirmed(parseWithContext(cmd2), [cmd2]);
+            assertEq(findProduct("Aata").stock, aataBefore - 12, "Aata reduced by 12");
+          }
+        },
+        {
+          id: "K2",
+          section: "Stock",
+          desc: "Unit mismatch deducts in product unit and adds 'unit assumed' warning",
+          run: function () {
+            var telBefore = findProduct("Tel").stock;
+            var cmd = "Suresh 350 udhaar 2 kilo tel, sahi total 350 hai";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(findProduct("Tel").stock, telBefore - 2, "Tel deducted in product unit");
+            assert(res.warnings.indexOf("unit assumed") !== -1, "unit assumed warning");
+          }
+        },
+        {
+          id: "K3",
+          section: "Stock",
+          desc: "Stock never goes below 0 and qty > stock adds 'stock low' warning",
+          run: function () {
+            var dalBefore = findProduct("Dal").stock;
+            var excessQty = dalBefore + 10;
+            var cmd = "Sunita ko " + excessQty + " kilo dal udhaar";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "still saves");
+            assertEq(findProduct("Dal").stock, 0, "stock clamped at 0");
+            assert(res.warnings.indexOf("stock low") !== -1, "stock low warning");
+          }
+        },
+        {
+          id: "K4",
+          section: "Stock",
+          desc: "Unknown item is saved as 'Not tracked'",
+          run: function () {
+            var draft = {
+              intent: "cash_sale",
+              customer: { matched: null, candidates: [], spokenName: "" },
+              items: [
+                { productId: null, name: "Biscuit", qty: 2, unit: "packet", rate: 25, amount: 50 }
+              ],
+              totalAmount: 50,
+              cashAmount: 50,
+              creditAmount: 0,
+              needs: [],
+              question: null,
+              warnings: []
+            };
+            var res = window.VV_Store.saveConfirmed(draft, ["2 packet biscuit 50 nakad"]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.transaction.items[0].status, "Not tracked", "Not tracked status");
+          }
+        },
+        {
+          id: "W1",
+          section: "Warnings & Immutability",
+          desc: "parsed.warnings + store warnings merged uniquely",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c5", name: "Sunita Devi" }, candidates: [], spokenName: "Sunita" },
+              items: [
+                { productId: "p5", name: "Dal", qty: 50, unit: "packet", rate: 120, amount: 6000 }
+              ],
+              totalAmount: 6000,
+              cashAmount: 0,
+              creditAmount: 6000,
+              needs: [],
+              question: null,
+              warnings: ["udhaar assumed", "unit assumed"]
+            };
+            var res = window.VV_Store.saveConfirmed(draft, ["Sunita 50 packet dal"]);
+            assertEq(res.ok, true, "save ok");
+            var unitCount = res.warnings.filter(function (w) { return w === "unit assumed"; }).length;
+            assertEq(unitCount, 1, "unit assumed deduplicated");
+            assert(res.warnings.indexOf("udhaar assumed") !== -1, "udhaar assumed kept");
+            assert(res.warnings.indexOf("stock low") !== -1, "stock low added");
+            assertEq(res.warnings.length, res.transaction.warnings.length, "same length on tx");
+          }
+        },
+        {
+          id: "I1",
+          section: "Immutability",
+          desc: "Money fields of a saved transaction cannot be changed (deep-frozen copies)",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var res = window.VV_Store.saveConfirmed(parseWithContext(cmd), [cmd]);
+            var tx = window.VV_Store.getTransactions()[0];
+            assert(Object.isFrozen(tx), "transaction is frozen");
+            assert(Object.isFrozen(tx.items), "items array is frozen");
+            var threw = false;
+            try {
+              tx.totalAmount = 9999;
+            } catch (e) {
+              threw = true;
+            }
+            assert(threw || tx.totalAmount === 350, "frozen totalAmount cannot mutate");
+            assertEq(window.VV_Store.getTransactions()[0].totalAmount, 350, "stored totalAmount unchanged");
+          }
+        },
+        {
+          id: "I2",
+          section: "Immutability",
+          desc: "setProofStatus changes only proofStatus and preserves money fields",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var res = window.VV_Store.saveConfirmed(parseWithContext(cmd), [cmd]);
+            var txId = res.transaction.id;
+            var updated = window.VV_Store.setProofStatus(txId, "customerConfirmed");
+            assertEq(updated.ok, true, "setProofStatus ok");
+            var latest = window.VV_Store.getTransactions()[0];
+            assertEq(latest.id, txId, "same tx");
+            assertEq(latest.proofStatus, "customerConfirmed", "proofStatus updated");
+            assertEq(latest.totalAmount, 350, "totalAmount unchanged");
+            assertEq(latest.balanceEffect, 350, "balanceEffect unchanged");
+          }
+        },
+        {
+          id: "I3",
+          section: "Immutability",
+          desc: "Same parsed object saved twice creates only one transaction",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var parsed = parseWithContext(cmd);
+            var first = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            var second = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(first.ok, true, "first save ok");
+            assertEq(second.ok, false, "second save rejected");
+            assertEq(findCustomer("Suresh Gupta").balance, 850, "balance raised only once");
+          }
+        },
+        {
+          id: "P1",
+          section: "Persistence",
+          desc: "Data survives page reload (re-init)",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            window.VV_Store.saveConfirmed(parseWithContext(cmd), [cmd]);
+            window.VV_Store.init();
+            assertEq(findCustomer("Suresh Gupta").balance, 850, "Suresh balance persisted");
+            assertEq(findProduct("Cheeni").stock, 23, "Cheeni stock persisted");
+            assertEq(window.VV_Store.getTransactions().length, 4, "4 transactions persisted");
+          }
+        },
+        {
+          id: "P2",
+          section: "Persistence",
+          desc: "Empty storage and corrupted storage both reseed cleanly",
+          run: function () {
+            localStorage.removeItem(STORAGE_KEY);
+            window.VV_Store.init();
+            assertEq(findCustomer("Suresh Gupta").balance, 500, "reseeded from empty storage");
+
+            localStorage.setItem(STORAGE_KEY, "{not valid json!!!");
+            window.VV_Store.init();
+            assertEq(findCustomer("Suresh Gupta").balance, 500, "reseeded from invalid JSON");
+
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ customers: [], products: null }));
+            window.VV_Store.init();
+            assertEq(findCustomer("Suresh Gupta").balance, 500, "reseeded from malformed object");
+          }
+        },
+        {
+          id: "V1",
+          section: "Validation",
+          desc: "totalAmount <= 0 is rejected",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [],
+              totalAmount: 0,
+              cashAmount: 0,
+              creditAmount: 0,
+              needs: [],
+              question: null,
+              warnings: []
+            };
+            var res0 = window.VV_Store.saveConfirmed(draft, ["Suresh 0 udhaar"]);
+            assertEq(res0.ok, false, "0 rejected");
+
+            draft.totalAmount = -100;
+            var resNeg = window.VV_Store.saveConfirmed(draft, ["Suresh -100 udhaar"]);
+            assertEq(resNeg.ok, false, "negative rejected");
+          }
+        },
+        {
+          id: "V2",
+          section: "Validation",
+          desc: "Incomplete draft (needs non-empty, question non-null, or unmatched customer) is rejected",
+          run: function () {
+            var d1 = parseWithContext("Ramesh ne 200 rupaye diye");
+            assertEq(window.VV_Store.saveConfirmed(d1, ["Ramesh ne 200 rupaye diye"]).ok, false, "ambiguous customer rejected");
+
+            var d2 = parseWithContext("500 rupaye udhaar");
+            assertEq(window.VV_Store.saveConfirmed(d2, ["500 rupaye udhaar"]).ok, false, "missing customer rejected");
+
+            var d3 = parseWithContext("Suresh 500");
+            assertEq(window.VV_Store.saveConfirmed(d3, ["Suresh 500"]).ok, false, "unknown intent / needs type rejected");
+
+            var d4 = parseWithContext("Suresh ko 2 kilo cheeni, 400 rupaye udhaar");
+            assertEq(window.VV_Store.saveConfirmed(d4, ["Suresh ko 2 kilo cheeni, 400 rupaye udhaar"]).ok, false, "mismatch question rejected");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        if (isRunning) return;
+        isRunning = true;
+        runTestsBtn.disabled = true;
+        bannerEl.className = "banner running";
+        bannerEl.textContent = "Running tests...";
+        tbodyEl.innerHTML = "";
+
+        var results = [];
+        try {
+          for (var i = 0; i < TESTS.length; i++) {
+            var t = TESTS[i];
+            resetStorageForTest();
+            var status = "PASS";
+            var detail = "OK";
+            try {
+              var outcome = t.run();
+              if (outcome && outcome.skipped) {
+                status = "SKIPPED";
+                detail = outcome.reason || "Skipped";
+              }
+            } catch (err) {
+              status = "FAIL";
+              detail = err && err.message ? err.message : String(err);
+            }
+            results.push({ id: t.id, section: t.section, desc: t.desc, status: status, detail: detail });
+
+            var tr = document.createElement("tr");
+            if (status === "FAIL") tr.className = "row-fail";
+            else if (status === "SKIPPED") tr.className = "row-skip";
+            var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+            tr.innerHTML =
+              "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+              "<td>" + escapeHtml(t.section) + "</td>" +
+              "<td>" + escapeHtml(t.desc) + "</td>" +
+              "<td>" + escapeHtml(detail) + "</td>" +
+              '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+            tbodyEl.appendChild(tr);
+          }
+
+          var passed = results.filter(function (r) { return r.status === "PASS"; }).length;
+          var failed = results.filter(function (r) { return r.status === "FAIL"; }).length;
+          var skipped = results.filter(function (r) { return r.status === "SKIPPED"; }).length;
+          var total = results.length;
+
+          bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+          bannerEl.textContent =
+            passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + total + ")";
+        } finally {
+          isRunning = false;
+          runTestsBtn.disabled = false;
+        }
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

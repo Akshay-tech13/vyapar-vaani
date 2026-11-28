@@ -1,12 +1,112 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<title>Vyapar Vaani</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani</title>
+  <link rel="stylesheet" href="style.css" />
 </head>
-
 <body>
-    <h1>Vyapar Vaani</h1>
-    <p>Setup works.</p>
+  <div class="app-shell">
+    <header class="app-header">
+      <h1>Vyapar Vaani</h1>
+      <span id="state-pill" class="state-pill state-idle">Idle</span>
+    </header>
+
+    <main class="app-main">
+      <!-- HOME VIEW -->
+      <section id="home-view" class="view">
+        <div id="transcript-box" class="transcript-box is-placeholder" aria-live="polite">
+          Tap mic or type below...
+        </div>
+
+        <div class="mic-area">
+          <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">Mic</button>
+          <div class="mic-caption">Tap to speak</div>
+        </div>
+
+        <div id="question-banner" class="question-banner" hidden>
+          <div id="question-text" class="question-text"></div>
+          <div id="question-helpers" class="question-helpers"></div>
+        </div>
+
+        <div id="confirm-card" class="confirm-card" hidden>
+          <div class="confirm-header">
+            <span id="confirm-type-badge" class="badge"></span>
+            <span id="confirm-customer" class="confirm-customer"></span>
+          </div>
+          <ul id="confirm-items" class="confirm-items" hidden></ul>
+          <div id="confirm-amount" class="confirm-amount"></div>
+          <div id="confirm-split" class="confirm-split" hidden></div>
+          <div id="confirm-warnings" class="confirm-warnings" hidden></div>
+          <div class="confirm-actions">
+            <button id="confirm-btn" type="button" class="btn btn-primary btn-confirm">Confirm</button>
+            <button id="confirm-reject-btn" type="button" class="btn btn-outline btn-reject">Nahi</button>
+          </div>
+        </div>
+
+        <div id="feedback-banner" class="banner" hidden></div>
+        <div id="failure-note" class="failure-note" hidden></div>
+
+        <div class="typed-row">
+          <input
+            id="typed-input"
+            type="text"
+            class="typed-input"
+            placeholder="Boliye ya yahan type karein..."
+            autocomplete="off"
+          />
+          <button id="send-btn" type="button" class="btn btn-primary">Send</button>
+        </div>
+
+        <div class="quick-confirm-row">
+          <button id="haan-btn" type="button" class="btn btn-success">Haan</button>
+          <button id="nahi-btn" type="button" class="btn btn-outline-danger">Nahi</button>
+        </div>
+
+        <div class="quick-commands-block">
+          <div class="section-label">Quick commands</div>
+          <div id="quick-chips" class="quick-chips"></div>
+        </div>
+      </section>
+
+      <!-- LEDGER VIEW -->
+      <section id="ledger-view" class="view" hidden>
+        <div class="summary-card">
+          <div class="summary-label">Total udhaar baaki</div>
+          <div id="total-udhaar-value" class="summary-value">₹0</div>
+        </div>
+
+        <div class="ledger-section">
+          <h2>Customers</h2>
+          <div id="customer-list" class="card-list"></div>
+        </div>
+
+        <div class="ledger-section">
+          <h2>Recent</h2>
+          <div id="recent-list" class="card-list"></div>
+        </div>
+
+        <div class="reset-wrap">
+          <button id="reset-demo-btn" type="button" class="reset-link">Reset demo data</button>
+        </div>
+      </section>
+
+      <footer class="app-footer">
+        Not legal proof. Helps resolve payment disputes faster with a shared, timestamped record.
+      </footer>
+    </main>
+
+    <nav class="tab-bar" aria-label="Primary navigation">
+      <button id="tab-home" type="button" class="tab-btn is-active">Home</button>
+      <button id="tab-ledger" type="button" class="tab-btn">Ledger</button>
+    </nav>
+  </div>
+
+  <script src="parser.js"></script>
+  <script src="speech.js"></script>
+  <script src="seed.js"></script>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
