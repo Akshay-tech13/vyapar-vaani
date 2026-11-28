@@ -86,7 +86,7 @@ input {
 
 .app-main {
   flex: 1;
-  padding: 16px;
+  padding: 16px 16px 84px 16px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -207,6 +207,17 @@ input {
   cursor: pointer;
 }
 
+.confirm-idle-prompt {
+  color: #B45309;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 2px;
+}
+
+.confirm-idle-prompt[hidden] {
+  display: none;
+}
+
 .confirm-card {
   background: #FFFFFF;
   border: 1px solid #D1D5DB;
@@ -217,8 +228,173 @@ input {
   gap: 10px;
 }
 
+.confirm-card.is-idle-warning {
+  border: 2px solid #F59E0B;
+}
+
 .confirm-card[hidden] {
   display: none;
+}
+
+.confirm-readonly,
+.edit-mode-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confirm-readonly[hidden],
+.edit-mode-view[hidden] {
+  display: none;
+}
+
+.badge-edit {
+  background: #E0E7FF;
+  color: #1E3A8A;
+}
+
+.edit-header,
+.manual-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.manual-header h3 {
+  font-size: 17px;
+  color: #1E3A8A;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.form-field[hidden] {
+  display: none;
+}
+
+.field-label {
+  font-size: 13px;
+  color: #374151;
+  font-weight: 500;
+}
+
+.field-control {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #111827;
+  font-family: inherit;
+  font-size: 15px;
+  width: 100%;
+}
+
+.field-hint {
+  font-size: 13px;
+  color: #B45309;
+  margin-top: 2px;
+}
+
+.field-hint[hidden] {
+  display: none;
+}
+
+.edit-items-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-items-wrap[hidden] {
+  display: none;
+}
+
+.edit-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-item-row {
+  background: #F9FAFB;
+  border: 1px solid #E5E7EB;
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edit-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: #111827;
+}
+
+.edit-item-amount {
+  color: #1E3A8A;
+}
+
+.edit-item-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.edit-split-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.edit-split-wrap[hidden] {
+  display: none;
+}
+
+.manual-trigger-wrap {
+  display: flex;
+}
+
+.manual-trigger-btn {
+  width: 100%;
+}
+
+.manual-form-card {
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.manual-form-card[hidden] {
+  display: none;
+}
+
+.manual-product-row {
+  display: flex;
+  gap: 10px;
+}
+
+.manual-product-row[hidden] {
+  display: none;
+}
+
+.manual-product-col {
+  flex: 2;
+}
+
+.manual-qty-col {
+  flex: 1;
 }
 
 .confirm-header {
@@ -347,8 +523,19 @@ input {
   color: #DC2626;
 }
 
+.mic-btn:disabled,
+.typed-input:disabled,
+.quick-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-confirm {
   flex: 2;
+}
+
+.btn-edit {
+  flex: 1;
 }
 
 .btn-reject {
@@ -569,6 +756,11 @@ input {
   color: #B45309;
 }
 
+.recent-edit-note {
+  font-size: 12px;
+  color: #6B7280;
+}
+
 .empty-note {
   padding: 14px;
   font-size: 13px;
@@ -601,8 +793,13 @@ input {
 }
 
 .tab-bar {
-  position: sticky;
+  position: fixed;
   bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  z-index: 20;
   display: flex;
   background: #FFFFFF;
   border-top: 1px solid #D1D5DB;

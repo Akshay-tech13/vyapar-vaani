@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Edit Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Edit Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="edit-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var CUSTOMERS = [
+        { id: "c1", name: "Ramesh Sharma", aliases: ["रमेश शर्मा"] },
+        { id: "c3", name: "Suresh Gupta", aliases: ["सुरेश गुप्ता"] },
+        { id: "c4", name: "Mohan Lal", aliases: ["मोहन लाल"] }
+      ];
+
+      var PRODUCTS = [
+        { id: "p1", name: "Cheeni", unit: "kg", price: 50 },
+        { id: "p2", name: "Tel", unit: "litre", price: 250 },
+        { id: "p3", name: "Aata", unit: "packet", price: 40 }
+      ];
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      var TESTS = [
+        {
+          id: "E1",
+          section: "Items",
+          desc: "recalcItem(2 x 50) = 100",
+          run: function () {
+            var item = { productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 0 };
+            var res = window.VV_Edit.recalcItem(item);
+            assertEq(res.amount, 100, "amount");
+            assertEq(item.amount, 0, "original unchanged");
+          }
+        },
+        {
+          id: "E2",
+          section: "Items",
+          desc: "itemsSum of two items",
+          run: function () {
+            var items = [
+              { productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 },
+              { productId: "p2", name: "Tel", qty: 1, unit: "litre", rate: 250, amount: 250 }
+            ];
+            assertEq(window.VV_Edit.itemsSum(items), 350, "sum");
+            assertEq(window.VV_Edit.itemsSum([]), 0, "empty sum");
+          }
+        },
+        {
+          id: "E3",
+          section: "Type Switch",
+          desc: "udhaar -> payment clears items and credit",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+              totalAmount: 100,
+              cashAmount: 0,
+              creditAmount: 100
+            };
+            var res = window.VV_Edit.applyType(draft, "payment");
+            assertEq(res.intent, "payment", "intent");
+            assertEq(res.items.length, 0, "items cleared");
+            assertEq(res.creditAmount, 0, "creditAmount 0");
+            assertEq(res.cashAmount, 0, "cashAmount 0");
+            assertEq(res.customer.matched.id, "c3", "customer kept");
+          }
+        },
+        {
+          id: "E4",
+          section: "Type Switch",
+          desc: "udhaar -> cash_sale clears customer, cash = total, credit = 0",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+              totalAmount: 100,
+              cashAmount: 0,
+              creditAmount: 100
+            };
+            var res = window.VV_Edit.applyType(draft, "cash_sale");
+            assertEq(res.intent, "cash_sale", "intent");
+            assertEq(res.customer.matched, null, "customer cleared");
+            assertEq(res.cashAmount, 100, "cash = total");
+            assertEq(res.creditAmount, 0, "credit = 0");
+          }
+        },
+        {
+          id: "E5",
+          section: "Type Switch",
+          desc: "payment -> udhaar sets credit = total",
+          run: function () {
+            var draft = {
+              intent: "payment",
+              customer: { matched: { id: "c4", name: "Mohan Lal" }, candidates: [], spokenName: "Mohan" },
+              items: [],
+              totalAmount: 200,
+              cashAmount: 0,
+              creditAmount: 0
+            };
+            var res = window.VV_Edit.applyType(draft, "udhaar");
+            assertEq(res.intent, "udhaar", "intent");
+            assertEq(res.creditAmount, 200, "credit = total");
+            assertEq(res.cashAmount, 0, "cash = 0");
+          }
+        },
+        {
+          id: "E6",
+          section: "Validation",
+          desc: "validate rejects total 0",
+          run: function () {
+            var res = window.VV_Edit.validate({
+              intent: "cash_sale",
+              customer: { matched: null, candidates: [], spokenName: "" },
+              totalAmount: 0
+            });
+            assertEq(res.ok, false, "rejected");
+          }
+        },
+        {
+          id: "E7",
+          section: "Validation",
+          desc: "validate rejects udhaar without customer",
+          run: function () {
+            var res = window.VV_Edit.validate({
+              intent: "udhaar",
+              customer: { matched: null, candidates: [], spokenName: "" },
+              totalAmount: 500,
+              cashAmount: 0,
+              creditAmount: 500
+            });
+            assertEq(res.ok, false, "rejected");
+          }
+        },
+        {
+          id: "E8",
+          section: "Validation",
+          desc: "validate returns exact split mismatch message and accepts 100.1 + 79.9 = 180",
+          run: function () {
+            var bad = window.VV_Edit.validate({
+              intent: "udhaar",
+              customer: { matched: { id: "c4", name: "Mohan Lal" }, candidates: [], spokenName: "Mohan" },
+              totalAmount: 180,
+              cashAmount: 100,
+              creditAmount: 50
+            });
+            assertEq(bad.ok, false, "mismatch rejected");
+            assertEq(
+              bad.message,
+              "Cash aur udhaar ka total ₹180 nahi ho raha. Sahi amount boliye.",
+              "exact mismatch msg"
+            );
+
+            var good = window.VV_Edit.validate({
+              intent: "udhaar",
+              customer: { matched: { id: "c4", name: "Mohan Lal" }, candidates: [], spokenName: "Mohan" },
+              totalAmount: 180,
+              cashAmount: 100.1,
+              creditAmount: 79.9
+            });
+            assertEq(good.ok, true, "100.1 + 79.9 passes against 180");
+          }
+        },
+        {
+          id: "E9",
+          section: "Edit Note",
+          desc: "buildEditNote for amount 500 -> 350 mentions both numbers",
+          run: function () {
+            var orig = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" } },
+              items: [],
+              totalAmount: 500
+            };
+            var edited = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" } },
+              items: [],
+              totalAmount: 350
+            };
+            var note = window.VV_Edit.buildEditNote(orig, edited);
+            assert(typeof note === "string", "note is string");
+            assert(note.indexOf("Edited before saving:") === 0, "prefix");
+            assert(note.indexOf("500") !== -1, "mentions 500");
+            assert(note.indexOf("350") !== -1, "mentions 350");
+          }
+        },
+        {
+          id: "E10",
+          section: "Edit Note",
+          desc: "buildEditNote with no change returns null",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" } },
+              items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+              totalAmount: 100,
+              cashAmount: 0,
+              creditAmount: 100
+            };
+            var copy = JSON.parse(JSON.stringify(draft));
+            assertEq(window.VV_Edit.buildEditNote(draft, copy), null, "null when unchanged");
+          }
+        },
+        {
+          id: "E11",
+          section: "Manual Draft",
+          desc: "draftFromManual with a product (qty 2) gives exact shape, item amount, and total",
+          run: function () {
+            var res = window.VV_Edit.draftFromManual(
+              { type: "udhaar", customerId: "c3", productId: "p1", qty: 2, amount: 0 },
+              CUSTOMERS,
+              PRODUCTS
+            );
+            var expectedKeys = [
+              "intent", "customer", "items", "totalAmount",
+              "cashAmount", "creditAmount", "needs", "question", "warnings"
+            ].sort().join(",");
+            assertEq(Object.keys(res).sort().join(","), expectedKeys, "exact top-level keys");
+            assertEq(res.intent, "udhaar", "intent");
+            assertEq(res.customer.matched.id, "c3", "customer id");
+            assertEq(res.customer.matched.name, "Suresh Gupta", "customer name");
+            assertEq(Object.keys(res.customer.matched).sort().join(","), "id,name", "matched keys");
+            assertEq(res.items.length, 1, "1 item");
+            var itemKeys = ["productId", "name", "qty", "unit", "rate", "amount"].sort().join(",");
+            assertEq(Object.keys(res.items[0]).sort().join(","), itemKeys, "exact item keys");
+            assertEq(res.items[0].amount, 100, "item amount 100");
+            assertEq(res.totalAmount, 100, "totalAmount 100");
+            assertEq(res.creditAmount, 100, "creditAmount 100");
+            assertEq(res.cashAmount, 0, "cashAmount 0");
+            assertEq(res.needs.length, 0, "needs empty");
+            assertEq(res.question, null, "question null");
+            assertEq(res.warnings.length, 0, "warnings empty");
+          }
+        },
+        {
+          id: "E12",
+          section: "Immutability",
+          desc: "None of the VV_Edit functions mutate a deep-frozen input",
+          run: function () {
+            var frozenItem = deepFreeze({ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 0 });
+            var frozenItems = deepFreeze([
+              { productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 },
+              { productId: "p2", name: "Tel", qty: 1, unit: "litre", rate: 250, amount: 250 }
+            ]);
+            var frozenDraft = deepFreeze({
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+              totalAmount: 100,
+              cashAmount: 0,
+              creditAmount: 100,
+              needs: [],
+              question: null,
+              warnings: []
+            });
+            var frozenEdited = deepFreeze({
+              intent: "cash_sale",
+              customer: { matched: null, candidates: [], spokenName: "" },
+              items: [{ productId: "p1", name: "Cheeni", qty: 3, unit: "packet", rate: 60, amount: 180 }],
+              totalAmount: 180,
+              cashAmount: 180,
+              creditAmount: 0
+            });
+            var frozenForm = deepFreeze({ type: "cash_sale", customerId: "c3", productId: "p1", qty: 2, amount: 0 });
+            var frozenCustomers = deepFreeze(JSON.parse(JSON.stringify(CUSTOMERS)));
+            var frozenProducts = deepFreeze(JSON.parse(JSON.stringify(PRODUCTS)));
+
+            var r1 = window.VV_Edit.recalcItem(frozenItem);
+            assertEq(r1.amount, 100, "recalcItem ok");
+            assertEq(window.VV_Edit.itemsSum(frozenItems), 350, "itemsSum ok");
+            var r3 = window.VV_Edit.applyType(frozenDraft, "payment");
+            assertEq(r3.intent, "payment", "applyType ok");
+            assertEq(window.VV_Edit.validate(frozenDraft).ok, true, "validate ok");
+            var r5 = window.VV_Edit.buildEditNote(frozenDraft, frozenEdited);
+            assert(r5 !== null, "buildEditNote ok");
+            var r6 = window.VV_Edit.draftFromManual(frozenForm, frozenCustomers, frozenProducts);
+            assertEq(r6.totalAmount, 100, "draftFromManual ok");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

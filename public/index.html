@@ -30,18 +30,72 @@
           <div id="question-helpers" class="question-helpers"></div>
         </div>
 
+        <div id="confirm-idle-prompt" class="confirm-idle-prompt" hidden>Check karo: Kya yeh entry sahi hai?</div>
+
         <div id="confirm-card" class="confirm-card" hidden>
-          <div class="confirm-header">
-            <span id="confirm-type-badge" class="badge"></span>
-            <span id="confirm-customer" class="confirm-customer"></span>
+          <div id="confirm-readonly" class="confirm-readonly">
+            <div class="confirm-header">
+              <span id="confirm-type-badge" class="badge"></span>
+              <span id="confirm-customer" class="confirm-customer"></span>
+            </div>
+            <ul id="confirm-items" class="confirm-items" hidden></ul>
+            <div id="confirm-amount" class="confirm-amount"></div>
+            <div id="confirm-split" class="confirm-split" hidden></div>
+            <div id="confirm-warnings" class="confirm-warnings" hidden></div>
+            <div class="confirm-actions">
+              <button id="confirm-btn" type="button" class="btn btn-primary btn-confirm">Confirm</button>
+              <button id="confirm-edit-btn" type="button" class="btn btn-outline btn-edit">Edit</button>
+              <button id="confirm-reject-btn" type="button" class="btn btn-outline-danger btn-reject">Nahi</button>
+            </div>
           </div>
-          <ul id="confirm-items" class="confirm-items" hidden></ul>
-          <div id="confirm-amount" class="confirm-amount"></div>
-          <div id="confirm-split" class="confirm-split" hidden></div>
-          <div id="confirm-warnings" class="confirm-warnings" hidden></div>
-          <div class="confirm-actions">
-            <button id="confirm-btn" type="button" class="btn btn-primary btn-confirm">Confirm</button>
-            <button id="confirm-reject-btn" type="button" class="btn btn-outline btn-reject">Nahi</button>
+
+          <div id="edit-mode-view" class="edit-mode-view" hidden>
+            <div class="edit-header">
+              <span class="badge badge-edit">Edit Entry</span>
+            </div>
+
+            <div class="form-field">
+              <label for="edit-type" class="field-label">Type</label>
+              <select id="edit-type" class="field-control">
+                <option value="udhaar">Udhaar</option>
+                <option value="payment">Payment</option>
+                <option value="cash_sale">Cash Sale</option>
+              </select>
+            </div>
+
+            <div id="edit-customer-wrap" class="form-field">
+              <label for="edit-customer" class="field-label">Customer</label>
+              <select id="edit-customer" class="field-control"></select>
+            </div>
+
+            <div id="edit-items-wrap" class="edit-items-wrap" hidden>
+              <div class="field-label">Items</div>
+              <div id="edit-items-list" class="edit-items-list"></div>
+            </div>
+
+            <div class="form-field">
+              <label for="edit-total" class="field-label">Total (₹)</label>
+              <input id="edit-total" type="number" step="any" min="0" class="field-control" />
+              <div id="edit-items-total-hint" class="field-hint" hidden></div>
+            </div>
+
+            <div id="edit-split-wrap" class="edit-split-wrap" hidden>
+              <div class="form-field">
+                <label for="edit-cash" class="field-label">Nakad / Cash (₹)</label>
+                <input id="edit-cash" type="number" step="any" min="0" class="field-control" />
+              </div>
+              <div class="form-field">
+                <label for="edit-credit" class="field-label">Udhaar / Credit (₹)</label>
+                <input id="edit-credit" type="number" step="any" min="0" class="field-control" />
+              </div>
+            </div>
+
+            <div id="edit-error" class="banner banner-error" hidden></div>
+
+            <div class="confirm-actions">
+              <button id="edit-save-btn" type="button" class="btn btn-primary btn-confirm">Save &amp; Confirm</button>
+              <button id="edit-cancel-btn" type="button" class="btn btn-outline btn-reject">Cancel</button>
+            </div>
           </div>
         </div>
 
@@ -59,14 +113,56 @@
           <button id="send-btn" type="button" class="btn btn-primary">Send</button>
         </div>
 
-        <div class="quick-confirm-row">
-          <button id="haan-btn" type="button" class="btn btn-success">Haan</button>
-          <button id="nahi-btn" type="button" class="btn btn-outline-danger">Nahi</button>
-        </div>
-
         <div class="quick-commands-block">
           <div class="section-label">Quick commands</div>
           <div id="quick-chips" class="quick-chips"></div>
+        </div>
+
+        <div class="manual-trigger-wrap">
+          <button id="open-manual-btn" type="button" class="btn btn-outline manual-trigger-btn">+ Manual Entry</button>
+        </div>
+
+        <div id="manual-form-card" class="manual-form-card" hidden>
+          <div class="manual-header">
+            <h3>Manual Entry</h3>
+          </div>
+
+          <div class="form-field">
+            <label for="manual-type" class="field-label">Type</label>
+            <select id="manual-type" class="field-control">
+              <option value="udhaar">Udhaar</option>
+              <option value="payment">Payment</option>
+              <option value="cash_sale">Cash Sale</option>
+            </select>
+          </div>
+
+          <div id="manual-customer-wrap" class="form-field">
+            <label for="manual-customer" class="field-label">Customer</label>
+            <select id="manual-customer" class="field-control"></select>
+          </div>
+
+          <div id="manual-product-wrap" class="manual-product-row">
+            <div class="form-field manual-product-col">
+              <label for="manual-product" class="field-label">Product (optional)</label>
+              <select id="manual-product" class="field-control"></select>
+            </div>
+            <div class="form-field manual-qty-col">
+              <label for="manual-qty" class="field-label">Qty</label>
+              <input id="manual-qty" type="number" step="any" min="0" class="field-control" placeholder="1" />
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="manual-amount" class="field-label">Amount (₹)</label>
+            <input id="manual-amount" type="number" step="any" min="0" class="field-control" placeholder="0" />
+          </div>
+
+          <div id="manual-error" class="banner banner-error" hidden></div>
+
+          <div class="confirm-actions">
+            <button id="manual-save-btn" type="button" class="btn btn-primary btn-confirm">Save Entry</button>
+            <button id="manual-close-btn" type="button" class="btn btn-outline btn-reject">Close</button>
+          </div>
         </div>
       </section>
 
@@ -107,6 +203,7 @@
   <script src="speech.js"></script>
   <script src="seed.js"></script>
   <script src="store.js"></script>
+  <script src="edit-logic.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

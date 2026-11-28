@@ -549,6 +549,33 @@
             var d4 = parseWithContext("Suresh ko 2 kilo cheeni, 400 rupaye udhaar");
             assertEq(window.VV_Store.saveConfirmed(d4, ["Suresh ko 2 kilo cheeni, 400 rupaye udhaar"]).ok, false, "mismatch question rejected");
           }
+        },
+        {
+          id: "N1",
+          section: "Edit Note",
+          desc: "saveConfirmed with an editNote stores editNote on the saved transaction",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var parsed = parseWithContext(cmd);
+            var note = "Edited before saving: amount ₹350 -> ₹300";
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd], note);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.transaction.editNote, note, "returned tx has editNote");
+            assertEq(window.VV_Store.getTransactions()[0].editNote, note, "stored tx has editNote");
+          }
+        },
+        {
+          id: "N2",
+          section: "Edit Note",
+          desc: "saveConfirmed without editNote stores null and 2-arg call works",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var parsed = parseWithContext(cmd);
+            var res = window.VV_Store.saveConfirmed(parsed, [cmd]);
+            assertEq(res.ok, true, "save ok");
+            assertEq(res.transaction.editNote, null, "returned tx editNote is null");
+            assertEq(window.VV_Store.getTransactions()[0].editNote, null, "stored tx editNote is null");
+          }
         }
       ];
 

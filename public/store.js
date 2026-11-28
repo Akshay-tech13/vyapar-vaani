@@ -345,7 +345,7 @@
     return out;
   }
 
-  function saveConfirmed(parsed, utterances) {
+  function saveConfirmed(parsed, utterances, editNote) {
     ensureInitialized();
 
     if (!parsed || typeof parsed !== "object") {
@@ -473,6 +473,7 @@
 
     var finalWarnings = mergeWarnings(parsed.warnings, storeWarnings);
     var finalUtterances = normalizeUtterances(utterances, parsed);
+    var finalEditNote = typeof editNote === "string" && editNote.trim() ? editNote.trim() : null;
 
     var tx = {
       id: generateTransactionId(),
@@ -489,6 +490,7 @@
       transcript: finalUtterances.join(" | "),
       utterances: finalUtterances,
       warnings: finalWarnings,
+      editNote: finalEditNote,
       voiceClipId: null,
       linkedTransactionId: null
     };
