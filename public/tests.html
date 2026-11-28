@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Parser Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 16px 0;
+      font-size: 22px;
+    }
+    .banner {
+      padding: 16px 20px;
+      border-radius: 8px;
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 20px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail {
+      background: #fff8f8;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass {
+      background: #dafbe1;
+      color: #116329;
+    }
+    .badge.fail {
+      background: #ffebe9;
+      color: #cf222e;
+    }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .diff {
+      color: #cf222e;
+      font-weight: 600;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Vyapar Vaani — Parser Test Suite</h1>
+  <div id="summary-banner" class="banner">Running tests...</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 60px;">Test #</th>
+        <th style="width: 24%;">Input</th>
+        <th style="width: 30%;">Expected</th>
+        <th style="width: 30%;">Actual</th>
+        <th style="width: 80px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="parser.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var TEST_CONTEXT = {
+        customers: [
+          { id: "c1", name: "Ramesh Sharma" },
+          { id: "c2", name: "Ramesh Verma" },
+          { id: "c3", name: "Suresh Gupta" },
+          { id: "c4", name: "Mohan Lal" },
+          { id: "c5", name: "Sunita Devi" }
+        ],
+        products: [
+          { id: "p1", name: "Cheeni", unit: "kg", price: 50, aliases: [] },
+          { id: "p2", name: "Tel", unit: "litre", price: 250, aliases: [] },
+          { id: "p3", name: "Aata", unit: "packet", price: 40, aliases: [] },
+          { id: "p4", name: "Chawal", unit: "kg", price: 60, aliases: [] },
+          { id: "p5", name: "Dal", unit: "kg", price: 120, aliases: [] },
+          { id: "p6", name: "Chai patti", unit: "packet", price: 30, aliases: [] },
+          { id: "p7", name: "Sabun", unit: "piece", price: 35, aliases: [] },
+          { id: "p8", name: "Namak", unit: "packet", price: 20, aliases: [] }
+        ]
+      };
+
+      var TESTS = [
+        {
+          id: 1,
+          input: "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Suresh Gupta",
+            items: [
+              { productId: "p1", qty: 2, unit: "kg", rate: 50 },
+              { productId: "p2", qty: 1, unit: "litre", rate: 250 }
+            ],
+            totalAmount: 350,
+            creditAmount: 350,
+            cashAmount: 0,
+            needs: []
+          }
+        },
+        {
+          id: 2,
+          input: "Aaj 12 packet aata beche, 40 rupaye packet",
+          expected: {
+            intent: "cash_sale",
+            customer: null,
+            items: [{ productId: "p3", qty: 12, unit: "packet", rate: 40 }],
+            totalAmount: 480,
+            cashAmount: 480,
+            creditAmount: 0,
+            needs: []
+          }
+        },
+        {
+          id: 3,
+          input: "Mohan ko 180 ka maal, 100 nakad, 80 udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Mohan Lal",
+            totalAmount: 180,
+            cashAmount: 100,
+            creditAmount: 80,
+            needs: []
+          }
+        },
+        {
+          id: 4,
+          input: "Ramesh ne 200 rupaye diye",
+          expected: {
+            intent: "payment",
+            totalAmount: 200,
+            customer: null,
+            candidates: ["Ramesh Sharma", "Ramesh Verma"],
+            needs: ["customer"]
+          }
+        },
+        {
+          id: 5,
+          input: "nahi",
+          expected: {
+            intent: "confirm_no",
+            customer: null,
+            needs: []
+          }
+        },
+        {
+          id: 6,
+          input: "Suresh ka kitna udhaar baaki hai?",
+          expected: {
+            intent: "query_balance",
+            customer: "Suresh Gupta",
+            needs: []
+          }
+        },
+        {
+          id: 7,
+          input: "Aata kitna bacha hai?",
+          expected: {
+            intent: "query_stock",
+            customer: null,
+            items: [{ productId: "p3", qty: 0, unit: "packet", rate: 40 }],
+            needs: []
+          }
+        },
+        {
+          id: 8,
+          input: "Kisse paise maangne hain?",
+          expected: {
+            intent: "query_collections",
+            customer: null,
+            needs: []
+          }
+        },
+        {
+          id: 9,
+          input: "Aaj ka summary sunao",
+          expected: {
+            intent: "query_summary",
+            customer: null,
+            needs: []
+          }
+        },
+        {
+          id: 10,
+          input: "Pichhla entry hatao",
+          expected: {
+            intent: "undo",
+            customer: null,
+            needs: []
+          }
+        },
+        {
+          id: 11,
+          input: "Suresh 500",
+          expected: {
+            intent: "unknown",
+            customer: "Suresh Gupta",
+            needs: ["type"],
+            question: "Udhaar ya payment?"
+          }
+        },
+        {
+          id: 12,
+          input: "500 rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: null,
+            totalAmount: 500,
+            needs: ["customer"]
+          }
+        },
+        {
+          id: 13,
+          input: "180 ka maal, 100 nakad, 50 udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: null,
+            needs: ["customer", "amount"],
+            question: "Cash aur udhaar ka total ₹180 nahi ho raha. Sahi amount boliye."
+          }
+        },
+        {
+          id: 14,
+          input: "Ramesh ji ko dhai sau rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            totalAmount: 250,
+            customer: null,
+            candidates: ["Ramesh Sharma", "Ramesh Verma"],
+            needs: ["customer"]
+          }
+        },
+        {
+          id: 15,
+          input: "Suresh bhaiya ne ek sau bees rupaye diye",
+          expected: {
+            intent: "payment",
+            totalAmount: 120,
+            customer: "Suresh Gupta",
+            needs: []
+          }
+        },
+        {
+          id: 16,
+          input: "Suresh ko 2 kilo cheeni, 400 rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Suresh Gupta",
+            needs: ["amount"],
+            question: "Items ka total ₹100 hai, aapne ₹400 bola. Sahi total kaunsa hai?"
+          }
+        },
+        {
+          id: 17,
+          input: "सुरेश को दो किलो चीनी और एक लीटर तेल दिए, तीन सौ पचास रुपये उधार",
+          expected: {
+            intent: "udhaar",
+            customer: "Suresh Gupta",
+            items: [
+              { productId: "p1", qty: 2, unit: "kg", rate: 50 },
+              { productId: "p2", qty: 1, unit: "litre", rate: 250 }
+            ],
+            totalAmount: 350,
+            needs: []
+          }
+        },
+        {
+          id: 18,
+          input: "theek hai",
+          expected: {
+            intent: "confirm_yes",
+            customer: null,
+            needs: []
+          }
+        },
+        {
+          id: 19,
+          input: "Aaj 12 packet aata beche",
+          expected: {
+            intent: "cash_sale",
+            customer: null,
+            needs: ["rate"],
+            question: "Aata ka rate kitna hai?"
+          }
+        },
+        {
+          id: 20,
+          input: "Sunita ko 0 rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Sunita Devi",
+            needs: ["amount"],
+            warnings: ["amount invalid"]
+          }
+        },
+        {
+          id: 21,
+          input: "Sunita ko 3 kilo chawal diye",
+          expected: {
+            intent: "udhaar",
+            customer: "Sunita Devi",
+            totalAmount: 180,
+            needs: [],
+            warnings: ["udhaar assumed"]
+          }
+        },
+        {
+          id: 22,
+          input: "Mohan ne paune do sau rupaye diye",
+          expected: {
+            intent: "payment",
+            customer: "Mohan Lal",
+            totalAmount: 175,
+            needs: []
+          }
+        },
+        {
+          id: 23,
+          input: "Aaj 2 kilo dal beche, 120 rupaye kilo",
+          expected: {
+            intent: "cash_sale",
+            customer: null,
+            items: [{ productId: "p5", qty: 2, unit: "kg", rate: 120 }],
+            totalAmount: 240,
+            needs: []
+          }
+        },
+        {
+          id: 24,
+          input: "Ramesh Verma ko sava sau rupaye udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Ramesh Verma",
+            totalAmount: 125,
+            needs: []
+          }
+        },
+        {
+          id: 25,
+          input: "dedh kilo cheeni Sunita ko udhaar",
+          expected: {
+            intent: "udhaar",
+            customer: "Sunita Devi",
+            items: [{ productId: "p1", qty: 1.5, unit: "kg", rate: 50 }],
+            totalAmount: 75,
+            needs: []
+          }
+        },
+        {
+          id: 26,
+          input: "Suresh ka kitna baaki hai",
+          expected: {
+            intent: "query_balance",
+            customer: "Suresh Gupta",
+            needs: []
+          }
+        },
+        {
+          id: 27,
+          input: "Aata kitna stock hai",
+          expected: {
+            intent: "query_stock",
+            customer: null,
+            items: [{ productId: "p3", qty: 0, unit: "packet", rate: 40 }],
+            needs: []
+          }
+        },
+        {
+          id: 28,
+          input: "Mohan ne do hazaar rupaye diye",
+          expected: {
+            intent: "payment",
+            customer: "Mohan Lal",
+            totalAmount: 2000,
+            needs: []
+          }
+        }
+      ];
+
+      function arraysEqualExact(a, b) {
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        for (var i = 0; i < a.length; i++) {
+          if (a[i] !== b[i]) return false;
+        }
+        return true;
+      }
+
+      function setsEqual(a, b) {
+        if (!Array.isArray(a) || !Array.isArray(b)) return false;
+        var sa = a.slice().sort();
+        var sb = b.slice().sort();
+        return arraysEqualExact(sa, sb);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function evaluateTest(testCase) {
+        var actual = window.VV_Parser.parseCommand(testCase.input, TEST_CONTEXT);
+        var exp = testCase.expected;
+        var failures = [];
+
+        // 1. intent (exact match)
+        if (exp.hasOwnProperty("intent") && actual.intent !== exp.intent) {
+          failures.push("intent: expected " + exp.intent + ", got " + actual.intent);
+        }
+
+        // 2. customer.matched?.name ?? null (exact match)
+        if (exp.hasOwnProperty("customer")) {
+          var actualCustName = actual.customer && actual.customer.matched ? actual.customer.matched.name : null;
+          if (actualCustName !== exp.customer) {
+            failures.push("customer: expected " + exp.customer + ", got " + actualCustName);
+          }
+        }
+
+        // 3. customer.candidates (unordered set of names)
+        if (exp.hasOwnProperty("candidates")) {
+          var actualCands = (actual.customer && actual.customer.candidates || []).map(function (c) {
+            return c.name;
+          });
+          if (!setsEqual(actualCands, exp.candidates)) {
+            failures.push("candidates: expected [" + exp.candidates.join(", ") + "], got [" + actualCands.join(", ") + "]");
+          }
+        }
+
+        // 4. needs (exact array match)
+        if (exp.hasOwnProperty("needs")) {
+          if (!arraysEqualExact(actual.needs, exp.needs)) {
+            failures.push("needs: expected [" + exp.needs.join(", ") + "], got [" + actual.needs.join(", ") + "]");
+          }
+        }
+
+        // 5. question (exact string match, when specified)
+        if (exp.hasOwnProperty("question")) {
+          if (actual.question !== exp.question) {
+            failures.push("question: expected \"" + exp.question + "\", got \"" + actual.question + "\"");
+          }
+        }
+
+        // 6. items (by productId, qty, unit, rate)
+        if (exp.hasOwnProperty("items")) {
+          if (!Array.isArray(actual.items) || actual.items.length !== exp.items.length) {
+            failures.push("items count: expected " + exp.items.length + ", got " + (actual.items ? actual.items.length : 0));
+          } else {
+            for (var i = 0; i < exp.items.length; i++) {
+              var ei = exp.items[i];
+              var ai = actual.items[i];
+              if (
+                ai.productId !== ei.productId ||
+                ai.qty !== ei.qty ||
+                ai.unit !== ei.unit ||
+                ai.rate !== ei.rate
+              ) {
+                failures.push(
+                  "item[" + i + "]: expected " + JSON.stringify(ei) + ", got " + JSON.stringify({
+                    productId: ai.productId,
+                    qty: ai.qty,
+                    unit: ai.unit,
+                    rate: ai.rate
+                  })
+                );
+              }
+            }
+          }
+        }
+
+        // 7. totalAmount, cashAmount, creditAmount (numeric match)
+        ["totalAmount", "cashAmount", "creditAmount"].forEach(function (field) {
+          if (exp.hasOwnProperty(field) && actual[field] !== exp[field]) {
+            failures.push(field + ": expected " + exp[field] + ", got " + actual[field]);
+          }
+        });
+
+        // 8. warnings (inclusion when specified)
+        if (exp.hasOwnProperty("warnings")) {
+          for (var w = 0; w < exp.warnings.length; w++) {
+            if (actual.warnings.indexOf(exp.warnings[w]) === -1) {
+              failures.push("warnings: missing \"" + exp.warnings[w] + "\"");
+            }
+          }
+        }
+
+        return {
+          passed: failures.length === 0,
+          actual: actual,
+          failures: failures
+        };
+      }
+
+      var tbody = document.getElementById("test-results");
+      var passedCount = 0;
+
+      for (var t = 0; t < TESTS.length; t++) {
+        var tc = TESTS[t];
+        var res = evaluateTest(tc);
+        if (res.passed) passedCount++;
+
+        var actualSummary = {
+          intent: res.actual.intent,
+          customer: res.actual.customer.matched ? res.actual.customer.matched.name : null,
+          candidates: res.actual.customer.candidates.map(function (c) { return c.name; }),
+          items: res.actual.items.map(function (it) {
+            return { productId: it.productId, qty: it.qty, unit: it.unit, rate: it.rate };
+          }),
+          totalAmount: res.actual.totalAmount,
+          cashAmount: res.actual.cashAmount,
+          creditAmount: res.actual.creditAmount,
+          needs: res.actual.needs,
+          question: res.actual.question,
+          warnings: res.actual.warnings,
+          confidence: res.actual.confidence
+        };
+
+        var tr = document.createElement("tr");
+        if (!res.passed) tr.className = "row-fail";
+
+        tr.innerHTML =
+          "<td><strong>#" + tc.id + "</strong></td>" +
+          "<td>" + escapeHtml(tc.input) + "</td>" +
+          "<td><pre>" + escapeHtml(JSON.stringify(tc.expected, null, 2)) + "</pre></td>" +
+          "<td><pre>" + escapeHtml(JSON.stringify(actualSummary, null, 2)) + "</pre>" +
+          (res.failures.length ? '<div class="diff">' + escapeHtml(res.failures.join(" | ")) + "</div>" : "") +
+          "</td>" +
+          '<td><span class="badge ' + (res.passed ? "pass" : "fail") + '">' +
+          (res.passed ? "PASS" : "FAIL") +
+          "</span></td>";
+
+        tbody.appendChild(tr);
+      }
+
+      var banner = document.getElementById("summary-banner");
+      var allPassed = passedCount === TESTS.length;
+      banner.className = "banner " + (allPassed ? "pass" : "fail");
+      banner.textContent = passedCount + " / " + TESTS.length + " PASSED";
+    })();
+  </script>
+</body>
+</html>
