@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Entity Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Entity Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="entity-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var CUSTOMERS = [
+        { id: "c1", name: "Ramesh Sharma", aliases: ["रमेश शर्मा"] },
+        { id: "c2", name: "Ramesh Verma", aliases: ["रमेश वर्मा"] },
+        { id: "c3", name: "Suresh Gupta", aliases: ["सुरेश गुप्ता"] },
+        { id: "c4", name: "Mohan Lal", aliases: ["मोहन लाल"] },
+        { id: "c5", name: "Sunita Devi", aliases: ["सुनीता देवी"] }
+      ];
+
+      var PRODUCTS = [
+        { id: "p1", name: "Cheeni", unit: "kg", price: 50, stock: 25, aliases: ["cheeni", "chini", "sugar", "चीनी"] },
+        { id: "p2", name: "Tel", unit: "litre", price: 250, stock: 15, aliases: ["tel", "oil", "तेल"] },
+        { id: "p6", name: "Chai patti", unit: "packet", price: 30, stock: 20, aliases: ["chai patti", "chai", "tea"] }
+      ];
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      var TESTS = [
+        {
+          id: "T1",
+          section: "Normalize",
+          desc: "normalizeName: trim, collapse spaces, strip honorifics, title-case Roman, keep Devanagari, 40-char cap",
+          run: function () {
+            assertEq(window.VV_Entity.normalizeName("  ramesh   ji  sharma  "), "Ramesh Sharma", "trim, collapse, honorific ji, title-case");
+            assertEq(window.VV_Entity.normalizeName("suresh bhaiya"), "Suresh", "strip bhaiya");
+            assertEq(window.VV_Entity.normalizeName("mohan BHAI sahab"), "Mohan", "strip bhai sahab");
+            assertEq(window.VV_Entity.normalizeName("sunita didi"), "Sunita", "strip didi");
+            var dev = window.VV_Entity.normalizeName("  रमेश   कुमार  ");
+            assertEq(dev, "रमेश कुमार", "Devanagari kept as is with collapsed spaces");
+            var longIn = "Abcdefghij Abcdefghij Abcdefghij Abcdefghij Xyz";
+            var capped = window.VV_Entity.normalizeName(longIn);
+            assert(capped.length <= 40, "capped at 40 chars");
+            assertEq(capped.length, 40, "exact 40-char cut");
+          }
+        },
+        {
+          id: "T2",
+          section: "Name Key",
+          desc: "nameKey lowercases and removes spaces and punctuation",
+          run: function () {
+            assertEq(window.VV_Entity.nameKey("R.K. Sharma!"), "rksharma", "dots and exclamation removed");
+            assertEq(window.VV_Entity.nameKey("  Chai-Patti  "), "chaipatti", "hyphen and spaces removed");
+            assertEq(window.VV_Entity.nameKey("रमेश शर्मा।"), "रमेशशर्मा", "Devanagari danda and space removed");
+          }
+        },
+        {
+          id: "T3",
+          section: "Customer Validation",
+          desc: "validateNewCustomer accepts valid names and rejects empty, 1 char, digits, reserved words, 41 chars",
+          run: function () {
+            var ok1 = window.VV_Entity.validateNewCustomer("  raman  ji ", CUSTOMERS);
+            assertEq(ok1.ok, true, "valid Roman accepted");
+            assertEq(ok1.name, "Raman", "normalized name returned");
+
+            var ok2 = window.VV_Entity.validateNewCustomer("अमित वर्मा", CUSTOMERS);
+            assertEq(ok2.ok, true, "valid Devanagari accepted");
+
+            var empty = window.VV_Entity.validateNewCustomer("   ", CUSTOMERS);
+            assertEq(empty.ok, false, "empty rejected");
+            assertEq(empty.message, "Sahi naam daalein.", "empty message");
+
+            var short1 = window.VV_Entity.validateNewCustomer("A", CUSTOMERS);
+            assertEq(short1.ok, false, "1 char rejected");
+            assertEq(short1.message, "Sahi naam daalein.", "short message");
+
+            var digits = window.VV_Entity.validateNewCustomer("Raman 12", CUSTOMERS);
+            assertEq(digits.ok, false, "digits rejected");
+            assertEq(digits.message, "Sahi naam daalein.", "digits message");
+
+            var res = window.VV_Entity.validateNewCustomer("Udhaar", CUSTOMERS);
+            assertEq(res.ok, false, "reserved word rejected");
+            assertEq(res.message, "Ye naam use nahi ho sakta.", "reserved message");
+
+            var res2 = window.VV_Entity.validateNewCustomer("haan", CUSTOMERS);
+            assertEq(res2.ok, false, "haan rejected");
+            assertEq(res2.message, "Ye naam use nahi ho sakta.", "haan message");
+
+            var long41 = "AbcdefghijAbcdefghijAbcdefghijAbcdefghijX";
+            assertEq(long41.length, 41, "41 chars setup");
+            var longRes = window.VV_Entity.validateNewCustomer(long41, CUSTOMERS);
+            assertEq(longRes.ok, false, "41 chars rejected");
+            assertEq(longRes.message, "Sahi naam daalein.", "41 chars message");
+          }
+        },
+        {
+          id: "T4",
+          section: "Customer Validation",
+          desc: "validateNewCustomer rejects exact duplicate by nameKey ('raman' when 'Raman' exists)",
+          run: function () {
+            var list = CUSTOMERS.concat([{ id: "c6", name: "Raman" }]);
+            var dup = window.VV_Entity.validateNewCustomer("raman", list);
+            assertEq(dup.ok, false, "duplicate rejected");
+            assertEq(dup.message, "Ye customer pehle se hai.", "duplicate message");
+
+            var dupDot = window.VV_Entity.validateNewCustomer("Ramesh.Sharma", CUSTOMERS);
+            assertEq(dupDot.ok, false, "duplicate ignoring dot/space rejected");
+            assertEq(dupDot.message, "Ye customer pehle se hai.", "duplicate dot message");
+          }
+        },
+        {
+          id: "T5",
+          section: "Similar Customers",
+          desc: "similarCustomers: 'Raman' finds both Ramesh customers, 'Kishan' finds none, exact duplicate is not listed",
+          run: function () {
+            var simRaman = window.VV_Entity.similarCustomers("Raman", CUSTOMERS);
+            assertEq(simRaman.length, 2, "Raman finds 2 Ramesh customers");
+            assertEq(simRaman[0].name, "Ramesh Sharma", "first Ramesh");
+            assertEq(simRaman[1].name, "Ramesh Verma", "second Ramesh");
+
+            var simKishan = window.VV_Entity.similarCustomers("Kishan", CUSTOMERS);
+            assertEq(simKishan.length, 0, "Kishan finds none");
+
+            var exactDup = window.VV_Entity.similarCustomers("Ramesh Sharma", CUSTOMERS);
+            for (var i = 0; i < exactDup.length; i++) {
+              assert(exactDup[i].name !== "Ramesh Sharma", "exact duplicate Ramesh Sharma not listed");
+            }
+            assertEq(exactDup.length, 1, "only Ramesh Verma is similar to Ramesh Sharma");
+          }
+        },
+        {
+          id: "T6",
+          section: "Product Validation",
+          desc: "validateNewProduct accepts valid product and rejects bad unit, price 0, price > cap, negative stock, empty/reserved name",
+          run: function () {
+            var ok = window.VV_Entity.validateNewProduct(
+              { name: "  almond   oil ", unit: "litre", price: 450, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(ok.ok, true, "valid product accepted");
+            assertEq(ok.product.name, "Almond Oil", "normalized name");
+            assertEq(ok.product.unit, "litre", "unit");
+            assertEq(ok.product.price, 450, "price");
+            assertEq(ok.product.stock, 10, "stock");
+            assertEq(ok.product.tracked, true, "tracked true");
+
+            var badUnit = window.VV_Entity.validateNewProduct(
+              { name: "Almond oil", unit: "gallon", price: 450, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(badUnit.ok, false, "bad unit rejected");
+
+            var p0 = window.VV_Entity.validateNewProduct(
+              { name: "Almond oil", unit: "litre", price: 0, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(p0.ok, false, "price 0 rejected");
+
+            var pCap = window.VV_Entity.validateNewProduct(
+              { name: "Almond oil", unit: "litre", price: 1000001, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(pCap.ok, false, "price above cap rejected");
+
+            var negStock = window.VV_Entity.validateNewProduct(
+              { name: "Almond oil", unit: "litre", price: 450, stock: -1 },
+              PRODUCTS
+            );
+            assertEq(negStock.ok, false, "negative stock rejected");
+
+            var emptyName = window.VV_Entity.validateNewProduct(
+              { name: " ", unit: "litre", price: 450, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(emptyName.ok, false, "empty name rejected");
+
+            var resName = window.VV_Entity.validateNewProduct(
+              { name: "Nakad", unit: "litre", price: 450, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(resName.ok, false, "reserved name rejected");
+            assertEq(resName.message, "Ye naam use nahi ho sakta.", "reserved message");
+          }
+        },
+        {
+          id: "T7",
+          section: "Product Stock",
+          desc: "stock absent -> tracked false & stock null; stock 10 -> tracked true; stock 'abc' rejected",
+          run: function () {
+            var absent = window.VV_Entity.validateNewProduct(
+              { name: "Kaju", unit: "kg", price: 800 },
+              PRODUCTS
+            );
+            assertEq(absent.ok, true, "absent stock accepted");
+            assertEq(absent.product.tracked, false, "tracked false when absent");
+            assertEq(absent.product.stock, null, "stock null when absent");
+
+            var emptyStr = window.VV_Entity.validateNewProduct(
+              { name: "Kaju", unit: "kg", price: 800, stock: "   " },
+              PRODUCTS
+            );
+            assertEq(emptyStr.ok, true, "empty string stock accepted");
+            assertEq(emptyStr.product.tracked, false, "tracked false when empty");
+            assertEq(emptyStr.product.stock, null, "stock null when empty");
+
+            var with10 = window.VV_Entity.validateNewProduct(
+              { name: "Kaju", unit: "kg", price: 800, stock: 10 },
+              PRODUCTS
+            );
+            assertEq(with10.ok, true, "stock 10 accepted");
+            assertEq(with10.product.tracked, true, "tracked true");
+            assertEq(with10.product.stock, 10, "stock 10");
+
+            var badStr = window.VV_Entity.validateNewProduct(
+              { name: "Kaju", unit: "kg", price: 800, stock: "abc" },
+              PRODUCTS
+            );
+            assertEq(badStr.ok, false, "stock 'abc' rejected");
+          }
+        },
+        {
+          id: "T8",
+          section: "Product Duplicate",
+          desc: "duplicate product by name and by alias is rejected",
+          run: function () {
+            var dupName = window.VV_Entity.validateNewProduct(
+              { name: "cheeni", unit: "kg", price: 50 },
+              PRODUCTS
+            );
+            assertEq(dupName.ok, false, "duplicate by name rejected");
+            assertEq(dupName.message, "Ye item pehle se hai.", "duplicate message");
+
+            var dupAlias = window.VV_Entity.validateNewProduct(
+              { name: "Sugar", unit: "kg", price: 50 },
+              PRODUCTS
+            );
+            assertEq(dupAlias.ok, false, "duplicate by alias rejected");
+            assertEq(dupAlias.message, "Ye item pehle se hai.", "duplicate alias message");
+          }
+        },
+        {
+          id: "T9",
+          section: "Product Price",
+          desc: "price rounds to 2 decimals",
+          run: function () {
+            var res = window.VV_Entity.validateNewProduct(
+              { name: "Ghee", unit: "litre", price: 450.567 },
+              PRODUCTS
+            );
+            assertEq(res.ok, true, "valid");
+            assertEq(res.product.price, 450.57, "rounded to 2 decimals");
+
+            var res2 = window.VV_Entity.validateNewProduct(
+              { name: "Ghee", unit: "litre", price: 0.1 + 0.2 },
+              PRODUCTS
+            );
+            assertEq(res2.ok, true, "0.1 + 0.2 valid");
+            assertEq(res2.product.price, 0.3, "0.1 + 0.2 rounded to 0.3");
+          }
+        },
+        {
+          id: "T10",
+          section: "Immutability",
+          desc: "none of the functions mutate a deep-frozen input",
+          run: function () {
+            var frozenCusts = deepFreeze(JSON.parse(JSON.stringify(CUSTOMERS)));
+            var frozenProds = deepFreeze(JSON.parse(JSON.stringify(PRODUCTS)));
+            var frozenProdIn = deepFreeze({ name: "Almond oil", unit: "litre", price: 450, stock: 5 });
+
+            assertEq(window.VV_Entity.normalizeName("  raman ji "), "Raman", "normalizeName ok");
+            assertEq(window.VV_Entity.nameKey("A.B."), "ab", "nameKey ok");
+            assertEq(window.VV_Entity.validateNewCustomer("Raman", frozenCusts).ok, true, "validateNewCustomer ok");
+            assertEq(window.VV_Entity.similarCustomers("Raman", frozenCusts).length, 2, "similarCustomers ok");
+            assertEq(window.VV_Entity.validateNewProduct(frozenProdIn, frozenProds).ok, true, "validateNewProduct ok");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

@@ -93,6 +93,9 @@
         candidates: [],
         spokenName: ""
       };
+      if (Object.prototype.hasOwnProperty.call(next, "newCustomerName")) {
+        next.newCustomerName = null;
+      }
       next.cashAmount = total;
       next.creditAmount = 0;
     }
@@ -114,7 +117,8 @@
     var intent = draft.intent;
     if (intent === "udhaar" || intent === "payment") {
       var matched = draft.customer && draft.customer.matched;
-      if (!matched || !matched.id) {
+      var hasNewCustomer = typeof draft.newCustomerName === "string" && draft.newCustomerName.trim().length > 0;
+      if ((!matched || !matched.id) && !hasNewCustomer) {
         return { ok: false, message: "Customer chuniye." };
       }
     }
@@ -154,15 +158,14 @@
 
     var origCust = original.customer && original.customer.matched ? original.customer.matched : null;
     var editCust = edited.customer && edited.customer.matched ? edited.customer.matched : null;
-    var origCustKey = origCust ? String(origCust.id || origCust.name || "") : "";
-    var editCustKey = editCust ? String(editCust.id || editCust.name || "") : "";
+    var origNewCust = typeof original.newCustomerName === "string" ? original.newCustomerName.trim() : "";
+    var editNewCust = typeof edited.newCustomerName === "string" ? edited.newCustomerName.trim() : "";
+    var origCustKey = origNewCust ? ("new:" + origNewCust) : (origCust ? String(origCust.id || origCust.name || "") : "");
+    var editCustKey = editNewCust ? ("new:" + editNewCust) : (editCust ? String(editCust.id || editCust.name || "") : "");
     if (origCustKey !== editCustKey) {
-      changes.push(
-        "customer " +
-          (origCust && origCust.name ? origCust.name : "None") +
-          " -> " +
-          (editCust && editCust.name ? editCust.name : "None")
-      );
+      var origLabel = origNewCust ? ("Naya: " + origNewCust) : (origCust && origCust.name ? origCust.name : "None");
+      var editLabel = editNewCust ? ("Naya: " + editNewCust) : (editCust && editCust.name ? editCust.name : "None");
+      changes.push("customer " + origLabel + " -> " + editLabel);
     }
 
     var origTotal = round2(original.totalAmount);
@@ -245,37 +248,78 @@
     var intent = f.type === "payment" || f.type === "cash_sale" ? f.type : "udhaar";
 
     var matchedCustomer = null;
+    var newCustomerName =
+      typeof f.newCustomerName === "string" && f.newCustomerName.trim()
+        ? f.newCustomerName.trim()
+        : null;
+
     if (intent !== "cash_sale") {
-      var foundCust = findById(customers, f.customerId);
-      if (foundCust) {
-        matchedCustomer = {
-          id: foundCust.id,
-          name: foundCust.name
-        };
+      if (!newCustomerName) {
+        var foundCust = findById(customers, f.customerId);
+        if (foundCust) {
+          matchedCustomer = {
+            id: foundCust.id,
+            name: foundCust.name
+          };
+        }
       }
+    } else {
+      newCustomerName = null;
     }
 
     var items = [];
     var qty = toFiniteNumber(f.qty);
-    if (intent !== "payment" && f.productId && qty > 0) {
-      var foundProd = findById(products, f.productId);
-      if (foundProd) {
-        var computed = recalcItem({
-          productId: foundProd.id,
-          name: foundProd.name,
+    if (intent !== "payment" && qty > 0) {
+      if (f.newProduct && typeof f.newProduct === "object") {
+        var np = f.newProduct;
+        var npPrice = round2(toFiniteNumber(np.price));
+        var npStock =
+          np.stock === undefined || np.stock === null || np.stock === ""
+            ? null
+            : round2(toFiniteNumber(np.stock));
+        var newProdCopy = {
+          name: String(np.name || ""),
+          unit: String(np.unit || ""),
+          price: npPrice,
+          stock: npStock
+        };
+        var npComputed = recalcItem({
+          productId: null,
+          name: newProdCopy.name,
           qty: qty,
-          unit: foundProd.unit,
-          rate: toFiniteNumber(foundProd.price),
+          unit: newProdCopy.unit,
+          rate: npPrice,
           amount: 0
         });
         items.push({
-          productId: computed.productId,
-          name: computed.name,
-          qty: computed.qty,
-          unit: computed.unit,
-          rate: computed.rate,
-          amount: computed.amount
+          productId: null,
+          name: npComputed.name,
+          qty: npComputed.qty,
+          unit: npComputed.unit,
+          rate: npComputed.rate,
+          amount: npComputed.amount,
+          newProduct: newProdCopy
         });
+      } else if (f.productId) {
+        var foundProd = findById(products, f.productId);
+        if (foundProd) {
+          var computed = recalcItem({
+            productId: foundProd.id,
+            name: foundProd.name,
+            qty: qty,
+            unit: foundProd.unit,
+            rate: toFiniteNumber(foundProd.price),
+            amount: 0
+          });
+          items.push({
+            productId: computed.productId,
+            name: computed.name,
+            qty: computed.qty,
+            unit: computed.unit,
+            rate: computed.rate,
+            amount: computed.amount
+          });
+        }
       }
     }
 
@@ -295,12 +339,12 @@
       creditAmount = totalAmount;
     }
 
-    return {
+    var out = {
       intent: intent,
       customer: {
         matched: matchedCustomer,
         candidates: [],
-        spokenName: matchedCustomer ? matchedCustomer.name : ""
+        spokenName: newCustomerName ? newCustomerName : (matchedCustomer ? matchedCustomer.name : "")
       },
       items: items,
       totalAmount: totalAmount,
@@ -310,6 +354,10 @@
       question: null,
       warnings: []
     };
+    if (newCustomerName) {
+      out.newCustomerName = newCustomerName;
+    }
+    return out;
   }
 
   global.VV_Edit = {

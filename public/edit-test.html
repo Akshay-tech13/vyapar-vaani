@@ -418,6 +418,117 @@
             var r6 = window.VV_Edit.draftFromManual(frozenForm, frozenCustomers, frozenProducts);
             assertEq(r6.totalAmount, 100, "draftFromManual ok");
           }
+        },
+        {
+          id: "E13",
+          section: "New Customer Validation",
+          desc: "validate accepts newCustomerName for udhaar and still rejects an empty one",
+          run: function () {
+            var ok = window.VV_Edit.validate({
+              intent: "udhaar",
+              customer: { matched: null, candidates: [], spokenName: "Raman" },
+              newCustomerName: "Raman",
+              totalAmount: 500,
+              cashAmount: 0,
+              creditAmount: 500
+            });
+            assertEq(ok.ok, true, "non-empty newCustomerName passes");
+
+            var emptyStr = window.VV_Edit.validate({
+              intent: "udhaar",
+              customer: { matched: null, candidates: [], spokenName: "" },
+              newCustomerName: "   ",
+              totalAmount: 500,
+              cashAmount: 0,
+              creditAmount: 500
+            });
+            assertEq(emptyStr.ok, false, "whitespace newCustomerName rejected");
+
+            var payOk = window.VV_Edit.validate({
+              intent: "payment",
+              customer: { matched: null, candidates: [], spokenName: "Raman" },
+              newCustomerName: "Raman",
+              totalAmount: 200
+            });
+            assertEq(payOk.ok, true, "newCustomerName passes for payment");
+          }
+        },
+        {
+          id: "E14",
+          section: "Manual New Entities",
+          desc: "draftFromManual with newCustomerName and with newProduct gives the exact shapes",
+          run: function () {
+            var resCust = window.VV_Edit.draftFromManual(
+              { type: "udhaar", newCustomerName: "Raman", productId: "p1", qty: 2, amount: 0 },
+              CUSTOMERS,
+              PRODUCTS
+            );
+            assertEq(resCust.newCustomerName, "Raman", "newCustomerName set");
+            assertEq(resCust.customer.matched, null, "matched is null");
+            assertEq(resCust.customer.candidates.length, 0, "candidates empty");
+            assertEq(resCust.customer.spokenName, "Raman", "spokenName Raman");
+            assertEq(resCust.totalAmount, 100, "totalAmount 100");
+
+            var resProd = window.VV_Edit.draftFromManual(
+              {
+                type: "cash_sale",
+                newProduct: { name: "Almond oil", unit: "litre", price: 450, stock: 10 },
+                qty: 2,
+                amount: 0
+              },
+              CUSTOMERS,
+              PRODUCTS
+            );
+            assertEq(resProd.items.length, 1, "1 item");
+            var it = resProd.items[0];
+            assertEq(it.productId, null, "productId null");
+            assertEq(it.name, "Almond oil", "item name");
+            assertEq(it.qty, 2, "qty 2");
+            assertEq(it.unit, "litre", "unit litre");
+            assertEq(it.rate, 450, "rate 450");
+            assertEq(it.amount, 900, "amount 900");
+            assertEq(it.newProduct.name, "Almond oil", "newProduct.name");
+            assertEq(it.newProduct.unit, "litre", "newProduct.unit");
+            assertEq(it.newProduct.price, 450, "newProduct.price");
+            assertEq(it.newProduct.stock, 10, "newProduct.stock");
+            assertEq(resProd.totalAmount, 900, "uses item amount 900");
+
+            var resOverride = window.VV_Edit.draftFromManual(
+              {
+                type: "udhaar",
+                newCustomerName: "Raman",
+                newProduct: { name: "Kaju", unit: "kg", price: 800, stock: null },
+                qty: 1,
+                amount: 750
+              },
+              CUSTOMERS,
+              PRODUCTS
+            );
+            assertEq(resOverride.totalAmount, 750, "form.amount > 0 overrides item amount");
+            assertEq(resOverride.items[0].newProduct.stock, null, "null stock preserved");
+          }
+        },
+        {
+          id: "E15",
+          section: "Type Switch",
+          desc: "applyType to cash_sale clears newCustomerName and keeps it for payment",
+          run: function () {
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: null, candidates: [], spokenName: "Raman" },
+              newCustomerName: "Raman",
+              items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+              totalAmount: 100,
+              cashAmount: 0,
+              creditAmount: 100
+            };
+            var toPayment = window.VV_Edit.applyType(draft, "payment");
+            assertEq(toPayment.newCustomerName, "Raman", "payment keeps newCustomerName");
+
+            var toCash = window.VV_Edit.applyType(draft, "cash_sale");
+            assertEq(toCash.newCustomerName, null, "cash_sale clears newCustomerName");
+            assertEq(draft.newCustomerName, "Raman", "original draft unmutated");
+          }
         }
       ];
 
