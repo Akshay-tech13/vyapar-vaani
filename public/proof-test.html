@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Proof Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Proof Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="proof-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepClone(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        if (Array.isArray(obj)) {
+          var arr = [];
+          for (var i = 0; i < obj.length; i++) arr.push(deepClone(obj[i]));
+          return arr;
+        }
+        var copy = {};
+        var keys = Object.keys(obj);
+        for (var k = 0; k < keys.length; k++) copy[keys[k]] = deepClone(obj[keys[k]]);
+        return copy;
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) deepFreeze(obj[keys[i]]);
+        return obj;
+      }
+
+      function frozenFixture(obj) {
+        return deepFreeze(deepClone(obj));
+      }
+
+      function makeUdhaarTx(overrides) {
+        var base = {
+          id: "tx_1001",
+          datetime: "2026-11-29T10:00:00.000Z",
+          type: "udhaar",
+          customerId: "c3",
+          items: [{ productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 }],
+          totalAmount: 350,
+          cashAmount: 0,
+          creditAmount: 350,
+          balanceEffect: 350,
+          status: "saved",
+          transcript: "Suresh 350 udhaar",
+          utterances: ["Suresh 350 udhaar"],
+          warnings: [],
+          editNote: null,
+          linkedTransactionId: null
+        };
+        if (overrides) {
+          var keys = Object.keys(overrides);
+          for (var i = 0; i < keys.length; i++) base[keys[i]] = overrides[keys[i]];
+        }
+        return frozenFixture(base);
+      }
+
+      function makeCorrectionTx(overrides) {
+        var base = {
+          id: "tx_corr_1",
+          datetime: "2026-11-29T10:10:00.000Z",
+          type: "correction",
+          customerId: "c3",
+          items: [],
+          totalAmount: 150,
+          cashAmount: 0,
+          creditAmount: 0,
+          balanceEffect: -150,
+          status: "saved",
+          transcript: "Correction: Rate galat tha",
+          utterances: ["Correction: Rate galat tha"],
+          warnings: [],
+          editNote: null,
+          linkedTransactionId: "tx_1001"
+        };
+        if (overrides) {
+          var keys = Object.keys(overrides);
+          for (var i = 0; i < keys.length; i++) base[keys[i]] = overrides[keys[i]];
+        }
+        return frozenFixture(base);
+      }
+
+      var TESTS = [
+        {
+          id: "Q1",
+          section: "State Machine",
+          desc: "deriveStatus([]) returns pending",
+          run: function () {
+            var events = frozenFixture([]);
+            assertEq(window.VV_Proof.deriveStatus(events), "pending", "empty events");
+          }
+        },
+        {
+          id: "Q2",
+          section: "State Machine",
+          desc: "customer_confirmed transitions pending -> customerConfirmed",
+          run: function () {
+            var events = frozenFixture([{ id: "ev_1", type: "customer_confirmed" }]);
+            assertEq(window.VV_Proof.deriveStatus(events), "customerConfirmed", "confirmed");
+          }
+        },
+        {
+          id: "Q3",
+          section: "State Machine",
+          desc: "customer_disputed transitions pending -> disputed",
+          run: function () {
+            var events = frozenFixture([{ id: "ev_1", type: "customer_disputed" }]);
+            assertEq(window.VV_Proof.deriveStatus(events), "disputed", "disputed");
+          }
+        },
+        {
+          id: "Q4",
+          section: "State Machine",
+          desc: "disputed then correction_added -> resolvedWithCorrection",
+          run: function () {
+            var events = frozenFixture([
+              { id: "ev_1", type: "customer_disputed" },
+              { id: "ev_2", type: "correction_added", correctionTxId: "tx_c1" }
+            ]);
+            assertEq(window.VV_Proof.deriveStatus(events), "resolvedWithCorrection", "resolvedWithCorrection");
+          }
+        },
+        {
+          id: "Q5",
+          section: "State Machine",
+          desc: "disputed -> correction_added -> correction_confirmed -> settled",
+          run: function () {
+            var events = frozenFixture([
+              { id: "ev_1", type: "customer_disputed" },
+              { id: "ev_2", type: "correction_added", correctionTxId: "tx_c1" },
+              { id: "ev_3", type: "correction_confirmed", correctionTxId: "tx_c1" }
+            ]);
+            assertEq(window.VV_Proof.deriveStatus(events), "settled", "settled");
+          }
+        },
+        {
+          id: "Q6",
+          section: "Formatting & Messages",
+          desc: "buildVerificationMessage and formatAmount match exact strings and rules",
+          run: function () {
+            assertEq(window.VV_Proof.formatAmount(350), "350", "350");
+            assertEq(window.VV_Proof.formatAmount(350.5), "350.5", "350.5");
+            assertEq(window.VV_Proof.formatAmount(0.1 + 0.2), "0.3", "0.1 + 0.2");
+
+            var udhaarTx = makeUdhaarTx({ creditAmount: 350 });
+            assertEq(
+              window.VV_Proof.buildVerificationMessage(udhaarTx, "Suresh Gupta", 850),
+              "Aapko ₹350 ka udhaar add hua hai. Total pending: ₹850.",
+              "udhaar msg"
+            );
+
+            var corrDown = makeCorrectionTx({ balanceEffect: -150 });
+            assertEq(
+              window.VV_Proof.buildVerificationMessage(corrDown, "Suresh Gupta", 700),
+              "Aapke hisaab me ₹150 kam hua hai. Total pending: ₹700.",
+              "correction down msg"
+            );
+
+            var corrUp = makeCorrectionTx({ balanceEffect: 150 });
+            assertEq(
+              window.VV_Proof.buildVerificationMessage(corrUp, "Suresh Gupta", 1000),
+              "Aapke hisaab me ₹150 badha hai. Total pending: ₹1000.",
+              "correction up msg"
+            );
+
+            assertEq(
+              window.VV_Proof.buildVerificationMessage(udhaarTx, "Suresh Gupta", -50),
+              "Aapko ₹350 ka udhaar add hua hai. Advance: ₹50.",
+              "advance msg"
+            );
+
+            var payTx = makeUdhaarTx({ type: "payment", balanceEffect: -200 });
+            var saleTx = makeUdhaarTx({ type: "sale", balanceEffect: 0 });
+            assertEq(window.VV_Proof.buildVerificationMessage(payTx, "Suresh Gupta", 300), "", "payment empty");
+            assertEq(window.VV_Proof.buildVerificationMessage(saleTx, "", 300), "", "sale empty");
+          }
+        },
+        {
+          id: "Q7",
+          section: "Math",
+          desc: "correctionEffect returns -150, -350, +150, rounds to 2 decimals, and never returns -0",
+          run: function () {
+            assertEq(window.VV_Proof.correctionEffect(350, 200), -150, "350->200");
+            assertEq(window.VV_Proof.correctionEffect(350, 0), -350, "350->0");
+            assertEq(window.VV_Proof.correctionEffect(350, 500), 150, "350->500");
+            assertEq(window.VV_Proof.correctionEffect(100.1, 100.25), 0.15, "2 decimals");
+            var zero = window.VV_Proof.correctionEffect(350, 350);
+            assertEq(zero, 0, "equal amounts -> 0");
+            assert(!Object.is(zero, -0), "never -0");
+          }
+        },
+        {
+          id: "Q8",
+          section: "Validation",
+          desc: "validateCorrection rejects invalid inputs and returns first failure in specified order",
+          run: function () {
+            var disputedUdhaar = makeUdhaarTx({ creditAmount: 350 });
+            var paymentTx = makeUdhaarTx({ type: "payment" });
+            var reversedUdhaar = makeUdhaarTx({ status: "reversed" });
+
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "disputed", correctedAmount: -10, reason: "Rate galat"
+              })).message,
+              "Sahi amount daalein.",
+              "negative amount"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "disputed", correctedAmount: 350, reason: "Rate galat"
+              })).message,
+              "Naya amount purane amount se alag hona chahiye.",
+              "same amount"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "disputed", correctedAmount: 200, reason: "  "
+              })).message,
+              "Wajah likhein.",
+              "empty reason"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: paymentTx, status: "disputed", correctedAmount: 200, reason: "Rate galat"
+              })).message,
+              "Sirf udhaar entry par correction ho sakta hai.",
+              "non-udhaar"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "pending", correctedAmount: 200, reason: "Rate galat"
+              })).message,
+              "Sirf disputed entry par correction ho sakta hai.",
+              "non-disputed"
+            );
+
+            // Order checks: multiple failures simultaneously
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: paymentTx, status: "pending", correctedAmount: -1, reason: ""
+              })).message,
+              "Sirf udhaar entry par correction ho sakta hai.",
+              "order 1 before 2/3/4/6"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: reversedUdhaar, status: "pending", correctedAmount: -1, reason: ""
+              })).message,
+              "Reversed entry par correction nahi ho sakta.",
+              "order 2 before 3/4/6"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "pending", correctedAmount: -1, reason: ""
+              })).message,
+              "Sirf disputed entry par correction ho sakta hai.",
+              "order 3 before 4/6"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "disputed", correctedAmount: -1, reason: ""
+              })).message,
+              "Sahi amount daalein.",
+              "order 4 before 6"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: disputedUdhaar, status: "disputed", correctedAmount: 350, reason: ""
+              })).message,
+              "Naya amount purane amount se alag hona chahiye.",
+              "order 5 before 6"
+            );
+
+            var okRes = window.VV_Proof.validateCorrection(frozenFixture({
+              originalTx: disputedUdhaar, status: "disputed", correctedAmount: 200, reason: "Rate galat tha"
+            }));
+            assertEq(okRes.ok, true, "valid ok");
+            assertEq(okRes.message, null, "valid message null");
+          }
+        },
+        {
+          id: "Q9",
+          section: "Guards",
+          desc: "canVerify, canDispute, canCorrect, canReverse and isOpeningEntry for all statuses and fixtures",
+          run: function () {
+            var udhaar = makeUdhaarTx();
+            var opening = makeUdhaarTx({
+              id: "tx_seed_1",
+              transcript: "Opening balance (demo data)",
+              utterances: ["Opening balance (demo data)"]
+            });
+            var reversed = makeUdhaarTx({ status: "reversed" });
+            var correction = makeCorrectionTx();
+
+            assertEq(window.VV_Proof.isOpeningEntry(opening), true, "opening isOpeningEntry");
+            assertEq(window.VV_Proof.isOpeningEntry(udhaar), false, "normal udhaar not opening");
+            assertEq(window.VV_Proof.isOpeningEntry(correction), false, "correction not opening");
+
+            var statuses = ["pending", "customerConfirmed", "disputed", "resolvedWithCorrection", "settled"];
+            for (var i = 0; i < statuses.length; i++) {
+              var s = statuses[i];
+              assertEq(window.VV_Proof.canVerify(udhaar, s), s === "pending", "canVerify udhaar " + s);
+              assertEq(window.VV_Proof.canDispute(udhaar, s), s === "pending", "canDispute udhaar " + s);
+              assertEq(window.VV_Proof.canVerify(opening, s), false, "canVerify opening " + s);
+              assertEq(window.VV_Proof.canDispute(opening, s), false, "canDispute opening " + s);
+              assertEq(window.VV_Proof.canVerify(reversed, s), false, "canVerify reversed " + s);
+              assertEq(window.VV_Proof.canDispute(reversed, s), false, "canDispute reversed " + s);
+              assertEq(window.VV_Proof.canVerify(correction, s), s === "pending", "canVerify correction " + s);
+              assertEq(window.VV_Proof.canDispute(correction, s), false, "canDispute correction " + s);
+            }
+
+            var emptyEv = frozenFixture([]);
+            var confEv = frozenFixture([{ type: "customer_confirmed" }]);
+            var dispEv = frozenFixture([{ type: "customer_disputed" }]);
+            var resEv = frozenFixture([{ type: "customer_disputed" }, { type: "correction_added" }]);
+            var setEv = frozenFixture([{ type: "customer_disputed" }, { type: "correction_added" }, { type: "correction_confirmed" }]);
+
+            assertEq(window.VV_Proof.canCorrect(udhaar, emptyEv), false, "canCorrect pending");
+            assertEq(window.VV_Proof.canCorrect(udhaar, confEv), false, "canCorrect confirmed");
+            assertEq(window.VV_Proof.canCorrect(udhaar, dispEv), true, "canCorrect disputed");
+            assertEq(window.VV_Proof.canCorrect(udhaar, resEv), false, "canCorrect resolvedWithCorrection");
+            assertEq(window.VV_Proof.canCorrect(udhaar, setEv), false, "canCorrect settled");
+            assertEq(window.VV_Proof.canCorrect(reversed, dispEv), false, "canCorrect reversed");
+            assertEq(window.VV_Proof.canCorrect(correction, dispEv), false, "canCorrect correction");
+
+            assertEq(window.VV_Proof.canReverse(udhaar, emptyEv), true, "canReverse saved empty");
+            assertEq(window.VV_Proof.canReverse(udhaar, dispEv), false, "canReverse with events");
+            assertEq(window.VV_Proof.canReverse(reversed, emptyEv), false, "canReverse reversed");
+            assertEq(window.VV_Proof.canReverse(correction, emptyEv), false, "canReverse correction is false");
+          }
+        },
+        {
+          id: "Q10",
+          section: "Immutability",
+          desc: "No VV_Proof function mutates deep-frozen inputs",
+          run: function () {
+            var tx = makeUdhaarTx();
+            var corr = makeCorrectionTx();
+            var events = frozenFixture([
+              { id: "ev_1", transactionId: "tx_1001", type: "customer_disputed", note: "Galat" }
+            ]);
+            var valInput = frozenFixture({
+              originalTx: tx,
+              status: "disputed",
+              correctedAmount: 200,
+              reason: "Rate galat tha"
+            });
+
+            var st = window.VV_Proof.deriveStatus(events);
+            assertEq(st, "disputed", "deriveStatus");
+            assertEq(window.VV_Proof.deriveCorrectionStatus(st), "pending", "deriveCorrectionStatus");
+            assertEq(window.VV_Proof.isOpeningEntry(tx), false, "isOpeningEntry");
+            assertEq(window.VV_Proof.canVerify(tx, "pending"), true, "canVerify");
+            assertEq(window.VV_Proof.canDispute(tx, "pending"), true, "canDispute");
+            assertEq(window.VV_Proof.canCorrect(tx, events), true, "canCorrect");
+            assertEq(window.VV_Proof.canCloseDispute(st), true, "canCloseDispute");
+            assertEq(window.VV_Proof.canReverse(tx, events), false, "canReverse");
+            assertEq(window.VV_Proof.correctionEffect(350, 200), -150, "correctionEffect");
+            assertEq(window.VV_Proof.formatAmount(350), "350", "formatAmount");
+            assertEq(window.VV_Proof.validateCorrection(valInput).ok, true, "validateCorrection");
+            assert(window.VV_Proof.buildVerificationMessage(tx, "Suresh", 850).length > 0, "buildVerificationMessage");
+            assertEq(window.VV_Proof.badgeFor(st).label, "Disputed", "badgeFor");
+            assert(window.VV_Proof.eventLabel("customer_disputed").length > 0, "eventLabel");
+            var evi = window.VV_Proof.evidenceFor(tx, events, corr, "Suresh Gupta");
+            assertEq(evi.id, "tx_1001", "evidenceFor");
+            evi.events.push({ type: "extra" });
+            assertEq(events.length, 1, "frozen events untouched");
+          }
+        },
+        {
+          id: "Q11",
+          section: "Invalid Sequences",
+          desc: "Invalid transitions are ignored and null/non-array/non-object inputs return pending",
+          run: function () {
+            assertEq(
+              window.VV_Proof.deriveStatus(frozenFixture([
+                { type: "customer_confirmed" },
+                { type: "customer_disputed" },
+                { type: "correction_added" }
+              ])),
+              "customerConfirmed",
+              "confirmed stays terminal"
+            );
+            assertEq(
+              window.VV_Proof.deriveStatus(frozenFixture([
+                { type: "correction_added" },
+                { type: "original_upheld" },
+                { type: "correction_confirmed" }
+              ])),
+              "pending",
+              "premature transitions ignored"
+            );
+            assertEq(window.VV_Proof.deriveStatus(null), "pending", "null");
+            assertEq(window.VV_Proof.deriveStatus("not-array"), "pending", "string");
+            assertEq(window.VV_Proof.deriveStatus(42), "pending", "number");
+            assertEq(
+              window.VV_Proof.deriveStatus(frozenFixture([null, "bad", 123, []])),
+              "pending",
+              "non-object elements"
+            );
+            assertEq(
+              window.VV_Proof.deriveStatus(frozenFixture([null, { type: "customer_disputed" }, "bad"])),
+              "disputed",
+              "non-object elements skipped safely"
+            );
+          }
+        },
+        {
+          id: "Q12",
+          section: "Dispute Closure",
+          desc: "original_upheld after dispute -> settled; canCloseDispute only for disputed",
+          run: function () {
+            var events = frozenFixture([
+              { id: "ev_1", type: "customer_disputed" },
+              { id: "ev_2", type: "original_upheld" }
+            ]);
+            assertEq(window.VV_Proof.deriveStatus(events), "settled", "original_upheld -> settled");
+            assertEq(window.VV_Proof.canCloseDispute("disputed"), true, "disputed true");
+            assertEq(window.VV_Proof.canCloseDispute("pending"), false, "pending false");
+            assertEq(window.VV_Proof.canCloseDispute("customerConfirmed"), false, "confirmed false");
+            assertEq(window.VV_Proof.canCloseDispute("resolvedWithCorrection"), false, "corrected false");
+            assertEq(window.VV_Proof.canCloseDispute("settled"), false, "settled false");
+          }
+        },
+        {
+          id: "Q13",
+          section: "Correction & Evidence",
+          desc: "deriveCorrectionStatus, canVerify on correction, and evidenceFor with/without correction",
+          run: function () {
+            assertEq(window.VV_Proof.deriveCorrectionStatus("settled"), "customerConfirmed", "settled -> customerConfirmed");
+            assertEq(window.VV_Proof.deriveCorrectionStatus("resolvedWithCorrection"), "pending", "corrected -> pending");
+            assertEq(window.VV_Proof.deriveCorrectionStatus("pending"), "pending", "pending -> pending");
+
+            var corr = makeCorrectionTx();
+            assertEq(window.VV_Proof.canVerify(corr, "pending"), true, "canVerify correction pending");
+            assertEq(window.VV_Proof.canVerify(corr, "customerConfirmed"), false, "canVerify correction confirmed");
+
+            var orig = makeUdhaarTx();
+            var evs = frozenFixture([
+              { id: "ev_1", type: "customer_disputed" },
+              { id: "ev_2", type: "correction_added", correctionTxId: "tx_corr_1" }
+            ]);
+
+            var withCorr = window.VV_Proof.evidenceFor(orig, evs, corr, "Suresh Gupta");
+            assertEq(withCorr.status, "resolvedWithCorrection", "status");
+            assertEq(withCorr.statusLabel, "Corrected", "statusLabel");
+            assertEq(withCorr.correctionStatus, "pending", "correctionStatus");
+            assertEq(withCorr.correctionStatusLabel, "Unverified", "correctionStatusLabel");
+            assertEq(withCorr.voiceClip, "Not recorded", "voiceClip");
+            assertEq(withCorr.customer, "Suresh Gupta", "customer");
+
+            var settledEvs = frozenFixture([
+              { id: "ev_1", type: "customer_disputed" },
+              { id: "ev_2", type: "correction_added", correctionTxId: "tx_corr_1" },
+              { id: "ev_3", type: "correction_confirmed", correctionTxId: "tx_corr_1" }
+            ]);
+            var withSettledCorr = window.VV_Proof.evidenceFor(orig, settledEvs, corr, "Suresh Gupta");
+            assertEq(withSettledCorr.correctionStatus, "customerConfirmed", "settled correctionStatus");
+            assertEq(withSettledCorr.correctionStatusLabel, "Confirmed", "settled correctionStatusLabel");
+
+            var withoutCorr = window.VV_Proof.evidenceFor(orig, evs, null, "Suresh Gupta");
+            assertEq(withoutCorr.correction, null, "correction null");
+            assertEq(withoutCorr.correctionStatus, null, "correctionStatus null");
+            assertEq(withoutCorr.correctionStatusLabel, null, "correctionStatusLabel null");
+          }
+        },
+        {
+          id: "Q14",
+          section: "Validation Edge Cases",
+          desc: "validateCorrection rejects NaN, Infinity, string amount, > MAX_AMOUNT, reason > 200 chars, reversed",
+          run: function () {
+            var tx = makeUdhaarTx({ creditAmount: 350 });
+            var rev = makeUdhaarTx({ status: "reversed", creditAmount: 350 });
+
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: NaN, reason: "Valid reason"
+              })).message,
+              "Sahi amount daalein.",
+              "NaN"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: Infinity, reason: "Valid reason"
+              })).message,
+              "Sahi amount daalein.",
+              "Infinity"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: "200", reason: "Valid reason"
+              })).message,
+              "Sahi amount daalein.",
+              "string 200"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: window.VV_Proof.MAX_AMOUNT + 1, reason: "Valid reason"
+              })).message,
+              "Sahi amount daalein.",
+              "above MAX_AMOUNT"
+            );
+            var longReason = new Array(202).join("a");
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: 200, reason: longReason
+              })).message,
+              "Wajah likhein.",
+              "reason > 200"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: rev, status: "disputed", correctedAmount: 200, reason: "Valid reason"
+              })).message,
+              "Reversed entry par correction nahi ho sakta.",
+              "reversed original"
+            );
+            assertEq(
+              window.VV_Proof.validateCorrection(frozenFixture({
+                originalTx: tx, status: "disputed", correctedAmount: 0, reason: "Entry maaf ki"
+              })).ok,
+              true,
+              "zero correctedAmount allowed"
+            );
+          }
+        },
+        {
+          id: "Q15",
+          section: "Badges & Labels",
+          desc: "badgeFor returns 5 labels/tones + unknown fallback; eventLabel returns 5 labels + empty fallback",
+          run: function () {
+            var expectedBadges = {
+              pending: { label: "Unverified", tone: "grey" },
+              customerConfirmed: { label: "Confirmed", tone: "green" },
+              disputed: { label: "Disputed", tone: "amber" },
+              resolvedWithCorrection: { label: "Corrected", tone: "blue" },
+              settled: { label: "Resolved", tone: "darkgreen" }
+            };
+            var keys = Object.keys(expectedBadges);
+            for (var i = 0; i < keys.length; i++) {
+              var b = window.VV_Proof.badgeFor(keys[i]);
+              assertEq(b.label, expectedBadges[keys[i]].label, keys[i] + " label");
+              assertEq(b.tone, expectedBadges[keys[i]].tone, keys[i] + " tone");
+            }
+            var fallback = window.VV_Proof.badgeFor("unknown_status");
+            assertEq(fallback.label, "Unverified", "fallback label");
+            assertEq(fallback.tone, "grey", "fallback tone");
+
+            var eventTypes = [
+              "customer_confirmed",
+              "customer_disputed",
+              "correction_added",
+              "correction_confirmed",
+              "original_upheld"
+            ];
+            for (var j = 0; j < eventTypes.length; j++) {
+              var lbl = window.VV_Proof.eventLabel(eventTypes[j]);
+              assert(typeof lbl === "string" && lbl.length > 0, "eventLabel " + eventTypes[j]);
+            }
+            assertEq(window.VV_Proof.eventLabel("unknown_event"), "", "unknown eventLabel");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

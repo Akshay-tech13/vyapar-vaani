@@ -213,6 +213,11 @@
     state = buildSeedData();
     initialized = true;
     persistState();
+    try {
+      if (global.localStorage) {
+        global.localStorage.removeItem("vv_proof_events_v1");
+      }
+    } catch (e) {}
   }
 
   function findCustomerById(customerId) {
@@ -525,6 +530,315 @@
     return { ok: false, error: "Transaction not found." };
   }
 
+  var PROOF_EVENTS_KEY = "vv_proof_events_v1";
+
+  var ALLOWED_ADD_PROOF_EVENT_TYPES = {
+    customer_confirmed: true,
+    customer_disputed: true,
+    correction_confirmed: true,
+    original_upheld: true
+  };
+
+  function persistStateChecked() {
+    return writeStorageData(state);
+  }
+
+  function findTransactionById(txId) {
+    if (!txId) return null;
+    for (var i = 0; i < state.transactions.length; i++) {
+      if (state.transactions[i].id === txId) {
+        return state.transactions[i];
+      }
+    }
+    return null;
+  }
+
+  function findSavedCorrectionForOriginal(originalId) {
+    if (!originalId) return null;
+    for (var i = 0; i < state.transactions.length; i++) {
+      var t = state.transactions[i];
+      if (t.type === "correction" && t.status === "saved" && t.linkedTransactionId === originalId) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  function readProofEventsRawStorage() {
+    try {
+      if (!global.localStorage) return null;
+      return global.localStorage.getItem(PROOF_EVENTS_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readProofEvents() {
+    var raw = readProofEventsRawStorage();
+    if (!raw) return [];
+    try {
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      var list = [];
+      for (var i = 0; i < parsed.length; i++) {
+        var ev = parsed[i];
+        if (
+          ev &&
+          typeof ev === "object" &&
+          !Array.isArray(ev) &&
+          typeof ev.id === "string" &&
+          typeof ev.transactionId === "string" &&
+          typeof ev.type === "string"
+        ) {
+          list.push(ev);
+        }
+      }
+      return list;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeProofEvents(events) {
+    try {
+      if (!global.localStorage) return false;
+      global.localStorage.setItem(PROOF_EVENTS_KEY, JSON.stringify(events));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function nextProofEventId(events) {
+    var maxSeq = 0;
+    for (var i = 0; i < events.length; i++) {
+      var idStr = events[i] && typeof events[i].id === "string" ? events[i].id : "";
+      var match = /^ev_(\d+)$/.exec(idStr);
+      if (match) {
+        var seq = parseInt(match[1], 10);
+        if (isFinite(seq) && seq > maxSeq) {
+          maxSeq = seq;
+        }
+      }
+    }
+    return "ev_" + (maxSeq + 1);
+  }
+
+  function buildProofEvent(events, transactionId, type, note, correctionTxId) {
+    var cleanNote = note == null ? "" : String(note).trim().slice(0, 200);
+    return {
+      id: nextProofEventId(events),
+      transactionId: transactionId,
+      datetime: new Date().toISOString(),
+      type: type,
+      note: cleanNote,
+      correctionTxId: correctionTxId || null
+    };
+  }
+
+  function appendProofEventToLog(event) {
+    var events = readProofEvents();
+    events.push(event);
+    return writeProofEvents(events);
+  }
+
+  function getEventsForTxInternal(transactionId) {
+    var all = readProofEvents();
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].transactionId === transactionId) {
+        out.push(all[i]);
+      }
+    }
+    return out;
+  }
+
+  function getProofEvents(transactionId) {
+    ensureInitialized();
+    var matching = getEventsForTxInternal(transactionId);
+    var cloned = [];
+    for (var i = 0; i < matching.length; i++) {
+      cloned.push(deepClone(matching[i]));
+    }
+    return deepFreeze(cloned);
+  }
+
+  function getProofStatus(transactionId) {
+    ensureInitialized();
+    if (!global.VV_Proof) return "pending";
+    var tx = findTransactionById(transactionId);
+    if (!tx) return "pending";
+    if (tx.type === "correction") {
+      var orig = findTransactionById(tx.linkedTransactionId);
+      if (!orig) return "pending";
+      return global.VV_Proof.deriveCorrectionStatus(
+        global.VV_Proof.deriveStatus(getEventsForTxInternal(orig.id))
+      );
+    }
+    return global.VV_Proof.deriveStatus(getEventsForTxInternal(tx.id));
+  }
+
+  function addProofEvent(transactionId, type, note, correctionTxId) {
+    ensureInitialized();
+    if (!global.VV_Proof) {
+      return { ok: false, error: "Proof logic is not loaded." };
+    }
+
+    var tx = findTransactionById(transactionId);
+    if (!tx) {
+      return { ok: false, error: "Transaction not found." };
+    }
+
+    if (!ALLOWED_ADD_PROOF_EVENT_TYPES[type]) {
+      return { ok: false, error: "Invalid proof event type." };
+    }
+
+    var targetTxId = tx.id;
+    var targetCorrectionTxId = correctionTxId || null;
+
+    if (tx.type === "correction") {
+      if (type !== "correction_confirmed") {
+        return { ok: false, error: "Correction entry par sirf correction_confirmed ho sakta hai." };
+      }
+      if (tx.status !== "saved") {
+        return { ok: false, error: "Correction entry saved nahi hai." };
+      }
+      var orig = findTransactionById(tx.linkedTransactionId);
+      if (!orig || orig.type !== "udhaar" || orig.status !== "saved") {
+        return { ok: false, error: "Original udhaar entry not found." };
+      }
+      if (getProofStatus(orig.id) !== "resolvedWithCorrection") {
+        return { ok: false, error: "Correction confirm karne ke liye entry corrected status mein honi chahiye." };
+      }
+      targetTxId = orig.id;
+      targetCorrectionTxId = tx.id;
+    } else {
+      var currentStatus = getProofStatus(tx.id);
+      if (type === "customer_confirmed") {
+        if (!global.VV_Proof.canVerify(tx, currentStatus)) {
+          return { ok: false, error: "Is entry ko verify nahi kiya ja sakta." };
+        }
+      } else if (type === "customer_disputed") {
+        if (!global.VV_Proof.canDispute(tx, currentStatus)) {
+          return { ok: false, error: "Is entry par dispute nahi ho sakta." };
+        }
+      } else if (type === "original_upheld") {
+        if (tx.type !== "udhaar" || tx.status !== "saved" || !global.VV_Proof.canCloseDispute(currentStatus)) {
+          return { ok: false, error: "Is entry ka dispute close nahi ho sakta." };
+        }
+      } else if (type === "correction_confirmed") {
+        if (tx.type !== "udhaar" || tx.status !== "saved" || currentStatus !== "resolvedWithCorrection") {
+          return { ok: false, error: "Correction confirm karne ke liye entry corrected status mein honi chahiye." };
+        }
+        if (!targetCorrectionTxId) {
+          var linkedCorr = findSavedCorrectionForOriginal(tx.id);
+          targetCorrectionTxId = linkedCorr ? linkedCorr.id : null;
+        }
+      }
+    }
+
+    var existingEvents = readProofEvents();
+    var newEvent = buildProofEvent(existingEvents, targetTxId, type, note, targetCorrectionTxId);
+    if (!appendProofEventToLog(newEvent)) {
+      return { ok: false, error: "Proof event save nahi ho saka." };
+    }
+
+    return {
+      ok: true,
+      event: deepFreeze(deepClone(newEvent))
+    };
+  }
+
+  function addCorrection(originalId, opts) {
+    ensureInitialized();
+    if (!global.VV_Proof) {
+      return { ok: false, error: "Proof logic is not loaded." };
+    }
+
+    var orig = findTransactionById(originalId);
+    if (!orig || orig.type === "correction" || orig.type !== "udhaar") {
+      return { ok: false, error: "Sirf udhaar entry par correction ho sakta hai." };
+    }
+
+    if (findSavedCorrectionForOriginal(originalId)) {
+      return { ok: false, error: "Is entry par correction pehle hi ho chuka hai." };
+    }
+
+    var payload = opts && typeof opts === "object" ? opts : {};
+    var check = global.VV_Proof.validateCorrection({
+      originalTx: orig,
+      status: getProofStatus(originalId),
+      correctedAmount: payload.correctedAmount,
+      reason: payload.reason
+    });
+    if (!check.ok) {
+      return { ok: false, error: check.message };
+    }
+
+    var roundedAmount = Math.round(payload.correctedAmount * 100) / 100;
+    var effect = global.VV_Proof.correctionEffect(orig.creditAmount, roundedAmount);
+    var reasonText = "Correction: " + payload.reason.trim();
+
+    var txSnapshot = deepClone(state.transactions);
+    var eventsSnapshotRaw = readProofEventsRawStorage();
+
+    var correctionTx = {
+      id: generateTransactionId(),
+      datetime: new Date().toISOString(),
+      type: "correction",
+      customerId: orig.customerId,
+      items: [],
+      totalAmount: Math.abs(effect),
+      cashAmount: 0,
+      creditAmount: 0,
+      balanceEffect: effect,
+      status: "saved",
+      proofStatus: "pending",
+      transcript: reasonText,
+      utterances: [reasonText],
+      warnings: [],
+      editNote: null,
+      voiceClipId: null,
+      linkedTransactionId: originalId
+    };
+
+    state.transactions.push(correctionTx);
+    if (!persistStateChecked()) {
+      state.transactions = txSnapshot;
+      persistStateChecked();
+      return { ok: false, error: "Correction save nahi ho saka." };
+    }
+
+    var existingEvents = readProofEvents();
+    var corrEvent = buildProofEvent(
+      existingEvents,
+      originalId,
+      "correction_added",
+      payload.reason,
+      correctionTx.id
+    );
+
+    if (!appendProofEventToLog(corrEvent)) {
+      state.transactions = txSnapshot;
+      persistStateChecked();
+      try {
+        if (global.localStorage) {
+          if (eventsSnapshotRaw === null) {
+            global.localStorage.removeItem(PROOF_EVENTS_KEY);
+          } else {
+            global.localStorage.setItem(PROOF_EVENTS_KEY, eventsSnapshotRaw);
+          }
+        }
+      } catch (e) {}
+      return { ok: false, error: "Proof event save nahi ho saka." };
+    }
+
+    return {
+      ok: true,
+      transaction: deepFreeze(deepClone(correctionTx))
+    };
+  }
+
   global.VV_Store = {
     init: init,
     resetDemoData: resetDemoData,
@@ -534,6 +848,10 @@
     getTransactions: getTransactions,
     getTotalUdhaar: getTotalUdhaar,
     saveConfirmed: saveConfirmed,
-    setProofStatus: setProofStatus
+    setProofStatus: setProofStatus,
+    addProofEvent: addProofEvent,
+    getProofEvents: getProofEvents,
+    getProofStatus: getProofStatus,
+    addCorrection: addCorrection
   };
 })(window);

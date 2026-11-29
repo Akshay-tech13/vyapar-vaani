@@ -116,6 +116,7 @@
   <script src="parser.js"></script>
   <script src="speech.js"></script>
   <script src="seed.js"></script>
+  <script src="proof-logic.js"></script>
   <script src="store.js"></script>
   <script>
     (function () {
@@ -168,6 +169,31 @@
 
       function parseWithContext(text) {
         return window.VV_Parser.parseCommand(text, window.VV_Store.getContext());
+      }
+
+      function deepClone(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        if (Array.isArray(obj)) {
+          var arr = [];
+          for (var i = 0; i < obj.length; i++) arr.push(deepClone(obj[i]));
+          return arr;
+        }
+        var copy = {};
+        var keys = Object.keys(obj);
+        for (var k = 0; k < keys.length; k++) copy[keys[k]] = deepClone(obj[keys[k]]);
+        return copy;
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) deepFreeze(obj[keys[i]]);
+        return obj;
+      }
+
+      function frozenClone(obj) {
+        return deepFreeze(deepClone(obj));
       }
 
       var TESTS = [
@@ -575,6 +601,249 @@
             assertEq(res.ok, true, "save ok");
             assertEq(res.transaction.editNote, null, "returned tx editNote is null");
             assertEq(window.VV_Store.getTransactions()[0].editNote, null, "stored tx editNote is null");
+          }
+        },
+        {
+          id: "PR1",
+          section: "Proof Log",
+          desc: "addProofEvent appends and persists across reload; first event id is ev_1",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            assertEq(saved.ok, true, "udhaar saved");
+            var evRes = window.VV_Store.addProofEvent(saved.transaction.id, "customer_confirmed", "  Haan sahi hai  ");
+            assertEq(evRes.ok, true, "addProofEvent ok");
+            assertEq(evRes.event.id, "ev_1", "first event id ev_1");
+            assertEq(evRes.event.note, "Haan sahi hai", "trimmed note");
+
+            window.VV_Store.init();
+            var events = window.VV_Store.getProofEvents(saved.transaction.id);
+            assertEq(events.length, 1, "persisted across reload");
+            assertEq(events[0].id, "ev_1", "persisted ev_1");
+            assertEq(events[0].type, "customer_confirmed", "persisted type");
+            assert(Object.isFrozen(events), "events array frozen");
+            assert(Object.isFrozen(events[0]), "event object frozen");
+          }
+        },
+        {
+          id: "PR2",
+          section: "Proof Log",
+          desc: "getProofStatus follows pending -> disputed -> resolvedWithCorrection -> settled; dispute leaves balance unchanged",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var txId = saved.transaction.id;
+            assertEq(window.VV_Store.getProofStatus(txId), "pending", "initial pending");
+            assertEq(findCustomer("Suresh Gupta").balance, 850, "balance 850 before dispute");
+
+            var disp = window.VV_Store.addProofEvent(txId, "customer_disputed", "Amount zyada hai");
+            assertEq(disp.ok, true, "disputed ok");
+            assertEq(window.VV_Store.getProofStatus(txId), "disputed", "status disputed");
+            assertEq(findCustomer("Suresh Gupta").balance, 850, "balance unchanged after dispute");
+
+            var corr = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 200, reason: "Rate galat tha" }));
+            assertEq(corr.ok, true, "correction ok");
+            assertEq(window.VV_Store.getProofStatus(txId), "resolvedWithCorrection", "status resolvedWithCorrection");
+
+            var conf = window.VV_Store.addProofEvent(corr.transaction.id, "correction_confirmed", "Theek hai");
+            assertEq(conf.ok, true, "correction_confirmed ok");
+            assertEq(window.VV_Store.getProofStatus(txId), "settled", "status settled");
+          }
+        },
+        {
+          id: "PR3",
+          section: "Proof Corrections",
+          desc: "addCorrection creates linked correction with right balanceEffect and original stays deep-equal",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var origBeforeJson = JSON.stringify(saved.transaction);
+
+            assertEq(window.VV_Store.addProofEvent(saved.transaction.id, "customer_disputed", "Rate check").ok, true, "dispute ok");
+            var corrRes = window.VV_Store.addCorrection(
+              saved.transaction.id,
+              frozenClone({ correctedAmount: 200, reason: "Tel ka rate kam tha" })
+            );
+            assertEq(corrRes.ok, true, "addCorrection ok");
+            assertEq(corrRes.transaction.type, "correction", "type correction");
+            assertEq(corrRes.transaction.linkedTransactionId, saved.transaction.id, "linkedTransactionId");
+            assertEq(corrRes.transaction.balanceEffect, -150, "balanceEffect -150");
+            assertEq(corrRes.transaction.totalAmount, 150, "totalAmount 150");
+            assertEq(corrRes.transaction.cashAmount, 0, "cashAmount 0");
+            assertEq(corrRes.transaction.creditAmount, 0, "creditAmount 0");
+            assertEq(corrRes.transaction.status, "saved", "status saved");
+
+            var allTxs = window.VV_Store.getTransactions();
+            var origAfter = null;
+            for (var i = 0; i < allTxs.length; i++) {
+              if (allTxs[i].id === saved.transaction.id) origAfter = allTxs[i];
+            }
+            assert(origAfter !== null, "original tx found");
+            assertEq(JSON.stringify(origAfter), origBeforeJson, "original tx deep-equal to before");
+          }
+        },
+        {
+          id: "PR4",
+          section: "Proof Corrections",
+          desc: "Customer balance after a correction equals sum of all balanceEffect (tolerance 0.005)",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            assertEq(window.VV_Store.addProofEvent(saved.transaction.id, "customer_disputed", "Kam tha").ok, true, "disputed");
+            assertEq(
+              window.VV_Store.addCorrection(saved.transaction.id, frozenClone({ correctedAmount: 200.25, reason: "Adjusted amount" })).ok,
+              true,
+              "correction ok"
+            );
+
+            var suresh = findCustomer("Suresh Gupta");
+            var txs = window.VV_Store.getTransactions();
+            var sum = 0;
+            for (var i = 0; i < txs.length; i++) {
+              if (txs[i].customerId === suresh.id && txs[i].status === "saved") {
+                sum += txs[i].balanceEffect;
+              }
+            }
+            assert(Math.abs(suresh.balance - sum) <= 0.005, "balance matches sum of balanceEffect");
+            assert(Math.abs(suresh.balance - 700.25) <= 0.005, "balance is 500 + 350 - 149.75 = 700.25");
+          }
+        },
+        {
+          id: "PR5",
+          section: "Proof Guards",
+          desc: "Second correction rejected, non-disputed rejected, correction id rejected, and second guard rejects after clearing events key",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var txId = saved.transaction.id;
+
+            var notDisputed = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 200, reason: "Test reason" }));
+            assertEq(notDisputed.ok, false, "non-disputed rejected");
+
+            assertEq(window.VV_Store.addProofEvent(txId, "customer_disputed", "Wrong").ok, true, "disputed");
+            var firstCorr = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 200, reason: "First fix" }));
+            assertEq(firstCorr.ok, true, "first correction ok");
+
+            var secondCorr = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 150, reason: "Second fix" }));
+            assertEq(secondCorr.ok, false, "second correction rejected");
+
+            var onCorrId = window.VV_Store.addCorrection(firstCorr.transaction.id, frozenClone({ correctedAmount: 100, reason: "Nested fix" }));
+            assertEq(onCorrId.ok, false, "correction id rejected");
+            assertEq(onCorrId.error, "Sirf udhaar entry par correction ho sakta hai.", "exact error on correction id");
+
+            localStorage.removeItem("vv_proof_events_v1");
+            var afterManualClear = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 150, reason: "Bypass attempt" }));
+            assertEq(afterManualClear.ok, false, "second guard rejects after clearing events key");
+          }
+        },
+        {
+          id: "PR6",
+          section: "Proof Log",
+          desc: "resetDemoData clears the proof event log",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            assertEq(window.VV_Store.addProofEvent(saved.transaction.id, "customer_confirmed", "OK").ok, true, "event added");
+            assert(localStorage.getItem("vv_proof_events_v1") !== null, "events stored before reset");
+
+            window.VV_Store.resetDemoData();
+            assertEq(localStorage.getItem("vv_proof_events_v1"), null, "vv_proof_events_v1 cleared");
+            assertEq(window.VV_Store.getProofEvents(saved.transaction.id).length, 0, "no events after reset");
+          }
+        },
+        {
+          id: "PR7",
+          section: "Proof Guards",
+          desc: "correction_added via addProofEvent, unknown id, payment, and opening entry are all rejected",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var txId = saved.transaction.id;
+
+            assertEq(window.VV_Store.addProofEvent(txId, "customer_disputed", "Dispute").ok, true, "disputed");
+            var directCorrEv = window.VV_Store.addProofEvent(txId, "correction_added", "Direct try");
+            assertEq(directCorrEv.ok, false, "correction_added rejected");
+            assertEq(window.VV_Store.getProofEvents(txId).length, 1, "nothing written for rejected correction_added");
+
+            var unknownRes = window.VV_Store.addProofEvent("tx_does_not_exist", "customer_confirmed", "Hi");
+            assertEq(unknownRes.ok, false, "unknown id rejected");
+
+            var payCmd = "Suresh ne 100 rupaye diye";
+            var paySaved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(payCmd)), frozenClone([payCmd]));
+            assertEq(paySaved.ok, true, "payment saved");
+            var payEv = window.VV_Store.addProofEvent(paySaved.transaction.id, "customer_confirmed", "Pay confirm");
+            assertEq(payEv.ok, false, "payment rejected");
+
+            var openEv = window.VV_Store.addProofEvent("tx_seed_1", "customer_confirmed", "Opening confirm");
+            assertEq(openEv.ok, false, "opening entry rejected");
+            assertEq(window.VV_Store.getProofEvents("tx_seed_1").length, 0, "nothing written for opening entry");
+          }
+        },
+        {
+          id: "PR8",
+          section: "Dispute Settlement",
+          desc: "original_upheld settles dispute with balance unchanged; correction_confirmed on correction id settles original and confirms correction",
+          run: function () {
+            var cmd1 = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var tx1 = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd1)), frozenClone([cmd1])).transaction;
+            assertEq(window.VV_Store.addProofEvent(tx1.id, "customer_disputed", "Check").ok, true, "disputed 1");
+            var balBeforeUpheld = findCustomer("Suresh Gupta").balance;
+            var upheld = window.VV_Store.addProofEvent(tx1.id, "original_upheld", "Entry sahi thi");
+            assertEq(upheld.ok, true, "original_upheld ok");
+            assertEq(window.VV_Store.getProofStatus(tx1.id), "settled", "tx1 settled");
+            assertEq(findCustomer("Suresh Gupta").balance, balBeforeUpheld, "balance unchanged on original_upheld");
+
+            var cmd2 = "Mohan ko 180 ka maal, 100 nakad, 80 udhaar";
+            var tx2 = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd2)), frozenClone([cmd2])).transaction;
+            assertEq(window.VV_Store.addProofEvent(tx2.id, "customer_disputed", "Galat").ok, true, "disputed 2");
+            var corr = window.VV_Store.addCorrection(tx2.id, frozenClone({ correctedAmount: 50, reason: "Kam kiya" })).transaction;
+            assertEq(window.VV_Store.getProofStatus(corr.id), "pending", "correction initially pending");
+
+            var conf = window.VV_Store.addProofEvent(corr.id, "correction_confirmed", "Ab theek hai");
+            assertEq(conf.ok, true, "correction_confirmed ok");
+            assertEq(conf.event.transactionId, tx2.id, "event transactionId is original id");
+            assertEq(conf.event.correctionTxId, corr.id, "event correctionTxId is correction id");
+            assertEq(window.VV_Store.getProofStatus(tx2.id), "settled", "original settled");
+            assertEq(window.VV_Store.getProofStatus(corr.id), "customerConfirmed", "correction status customerConfirmed");
+          }
+        },
+        {
+          id: "PR9",
+          section: "Atomicity",
+          desc: "Storage failure on vv_proof_events_v1 rolls back addCorrection cleanly with no half-written state",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var txId = saved.transaction.id;
+            var txCountBefore = window.VV_Store.getTransactions().length;
+            var balBefore = findCustomer("Suresh Gupta").balance;
+
+            // Create a disputed state via vv_proof_events_v1 first? Wait: test says getProofEvents(originalId) is empty OR wait:
+            // Actually to pass validateCorrection, original must be disputed, OR wait: if original is disputed, it has 1 event.
+            // Wait: re-read P9 carefully!
+            assertEq(window.VV_Store.addProofEvent(txId, "customer_disputed", "Rate issue").ok, true, "disputed");
+            var eventsCountBefore = window.VV_Store.getProofEvents(txId).length;
+            var origSetItem = Storage.prototype.setItem;
+            try {
+              Storage.prototype.setItem = function (key, value) {
+                if (key === "vv_proof_events_v1") {
+                  throw new Error("Simulated storage quota failure");
+                }
+                return origSetItem.call(this, key, value);
+              };
+
+              var res = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 200, reason: "Rate galat tha" }));
+              assertEq(res.ok, false, "addCorrection fails on storage error");
+              assertEq(window.VV_Store.getTransactions().length, txCountBefore, "tx count unchanged");
+              assertEq(findCustomer("Suresh Gupta").balance, balBefore, "balance unchanged");
+              var txs = window.VV_Store.getTransactions();
+              for (var i = 0; i < txs.length; i++) {
+                assert(txs[i].type !== "correction", "no half-written correction remains");
+              }
+              assertEq(window.VV_Store.getProofEvents(txId).length, eventsCountBefore, "no correction_added event written");
+            } finally {
+              Storage.prototype.setItem = origSetItem;
+            }
           }
         }
       ];
