@@ -58,6 +58,9 @@
   var editTotalManuallyEdited = false;
 
   var idleTimer = null;
+  var answerCardEl = null;
+  var isUndoMode = false;
+  var undoCardEl = null;
 
   function $(id) {
     return document.getElementById(id);
@@ -260,6 +263,339 @@
     els.questionHelpers.innerHTML = "";
   }
 
+  function isConfirmCardVisible() {
+    return Boolean(
+      els.confirmCard &&
+      !els.confirmCard.hidden &&
+      !isEditMode &&
+      els.confirmReadonly &&
+      !els.confirmReadonly.hidden
+    );
+  }
+
+  function hideAnswerCard() {
+    if (answerCardEl && answerCardEl.parentNode) {
+      answerCardEl.parentNode.removeChild(answerCardEl);
+    }
+    answerCardEl = null;
+  }
+
+  function showAnswerCard(text, buildExtra) {
+    hideAnswerCard();
+    if (!els.homeView) return;
+
+    var card = document.createElement("div");
+    card.className = "answer-card";
+    card.setAttribute("role", "status");
+    card.setAttribute("aria-live", "polite");
+
+    var head = document.createElement("div");
+    head.className = "answer-card-head";
+
+    var label = document.createElement("span");
+    label.className = "answer-label";
+    label.textContent = "Jawab";
+
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "answer-close-btn";
+    closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", function () {
+      if (isEditMode || isUndoMode) return;
+      if (isConfirmCardVisible()) {
+        setStatusBanner("neutral", "Pehle current entry confirm ya cancel karein.");
+        return;
+      }
+      hideAnswerCard();
+    });
+
+    head.appendChild(label);
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+
+    var body = document.createElement("div");
+    body.className = "answer-text";
+    body.textContent = text;
+    card.appendChild(body);
+
+    if (typeof buildExtra === "function") {
+      buildExtra(card);
+    }
+
+    if (els.feedbackBanner && els.feedbackBanner.parentNode === els.homeView) {
+      els.homeView.insertBefore(card, els.feedbackBanner);
+    } else {
+      els.homeView.appendChild(card);
+    }
+    answerCardEl = card;
+  }
+
+  function closeUndoCard() {
+    if (undoCardEl && undoCardEl.parentNode) {
+      undoCardEl.parentNode.removeChild(undoCardEl);
+    }
+    undoCardEl = null;
+    isUndoMode = false;
+    setHomeInputsDisabled(false);
+    updateStatePill(global.VV_Speech.getState());
+  }
+
+  function handleUndoCommand() {
+    if (isEditMode || isUndoMode) return;
+    if (isConfirmCardVisible()) {
+      setStatusBanner("neutral", "Pehle current entry confirm ya cancel karein.");
+      return;
+    }
+
+    clearIdlePrompt();
+    hideAnswerCard();
+    hideQuestionBanner();
+    closeManualForm();
+    setStatusBanner("", "");
+
+    var txs = global.VV_Store.getTransactions().slice().reverse();
+    var eventsByTxId = {};
+    for (var i = 0; i < txs.length; i++) {
+      eventsByTxId[txs[i].id] = global.VV_Store.getProofEvents(txs[i].id);
+    }
+
+    var target = global.VV_Query.undoTarget(txs, eventsByTxId);
+    if (!target.ok) {
+      setStatusBanner("neutral", target.message);
+      global.VV_Speech.speak(target.message, { autoRelisten: false });
+      return;
+    }
+
+    var tx = target.tx;
+    var who = "Cash sale";
+    if (tx.customerId) {
+      var customers = global.VV_Store.getCustomers();
+      who = "Customer";
+      for (var c = 0; c < customers.length; c++) {
+        if (customers[c].id === tx.customerId) {
+          who = customers[c].name;
+          break;
+        }
+      }
+    }
+
+    var typeMap = {
+      udhaar: "Udhaar",
+      payment: "Payment",
+      sale: "Cash Sale"
+    };
+    var typeLabel = typeMap[tx.type] || tx.type;
+    var amtText = "₹" + global.VV_Query.formatAmount(tx.totalAmount);
+    var timeText = formatTxTime(tx.datetime);
+    var promptText = "Ye entry hataein? " + who + " " + amtText + " " + typeLabel + " (" + timeText + ")";
+
+    global.VV_Speech.stopListening();
+    global.VV_Speech.cancelSpeech();
+    global.VV_Speech.clearDraft();
+
+    isUndoMode = true;
+    setHomeInputsDisabled(true);
+    updateStatePill("idle");
+
+    var card = document.createElement("div");
+    card.className = "undo-card";
+    card.setAttribute("role", "region");
+    card.setAttribute("aria-live", "polite");
+
+    var msgEl = document.createElement("div");
+    msgEl.className = "undo-prompt-text";
+    msgEl.textContent = promptText;
+    card.appendChild(msgEl);
+
+    var actionsEl = document.createElement("div");
+    actionsEl.className = "confirm-actions";
+
+    var yesBtn = document.createElement("button");
+    yesBtn.type = "button";
+    yesBtn.className = "btn btn-primary btn-confirm";
+    yesBtn.textContent = "Haan, hatao";
+
+    var noBtn = document.createElement("button");
+    noBtn.type = "button";
+    noBtn.className = "btn btn-outline btn-reject";
+    noBtn.textContent = "Rehne do";
+
+    yesBtn.addEventListener("click", function () {
+      yesBtn.disabled = true;
+      noBtn.disabled = true;
+      var res = global.VV_Store.reverseTransaction(tx.id);
+      closeUndoCard();
+      if (res && res.ok) {
+        setStatusBanner("success", "Entry hata di gayi.", null);
+        renderLedger();
+        global.VV_Speech.speak("Entry hata di gayi.", { autoRelisten: false });
+      } else {
+        setStatusBanner("error", (res && res.error) || "Entry hata nahi sakte.");
+      }
+    });
+
+    noBtn.addEventListener("click", function () {
+      closeUndoCard();
+      setStatusBanner("", "");
+    });
+
+    actionsEl.appendChild(yesBtn);
+    actionsEl.appendChild(noBtn);
+    card.appendChild(actionsEl);
+
+    if (els.feedbackBanner && els.feedbackBanner.parentNode === els.homeView) {
+      els.homeView.insertBefore(card, els.feedbackBanner);
+    } else {
+      els.homeView.appendChild(card);
+    }
+    undoCardEl = card;
+  }
+
+  function isBlockedByConfirmCardForText(text) {
+    if (!isConfirmCardVisible() || !global.VV_Parser || !global.VV_Store) return false;
+    var parsed = global.VV_Parser.parseCommand(text, global.VV_Store.getContext());
+    if (parsed && (parsed.intent === "undo" || QUERY_INTENTS[parsed.intent])) {
+      setStatusBanner("neutral", "Pehle current entry confirm ya cancel karein.");
+      return true;
+    }
+    return false;
+  }
+
+  function handleQueryResult(parsed) {
+    if (!parsed || !global.VV_Query) return;
+    if ((Array.isArray(parsed.needs) && parsed.needs.length > 0) || parsed.question !== null) {
+      return;
+    }
+
+    clearIdlePrompt();
+    hideQuestionBanner();
+    closeManualForm();
+    setStatusBanner("", "");
+
+    var answerText = "";
+    if (parsed.intent === "query_balance") {
+      var matchedId =
+        parsed.customer && parsed.customer.matched && parsed.customer.matched.id
+          ? parsed.customer.matched.id
+          : null;
+      var foundCustomer = null;
+      if (matchedId) {
+        var customers = global.VV_Store.getCustomers();
+        for (var i = 0; i < customers.length; i++) {
+          if (customers[i].id === matchedId) {
+            foundCustomer = customers[i];
+            break;
+          }
+        }
+      }
+      answerText = foundCustomer
+        ? global.VV_Query.balanceAnswer(foundCustomer.name, foundCustomer.balance)
+        : "Customer ka naam samajh nahi aaya.";
+      showAnswerCard(answerText);
+      global.VV_Speech.speak(answerText, { autoRelisten: false });
+      return;
+    }
+
+    if (parsed.intent === "query_stock") {
+      var itemProdId =
+        Array.isArray(parsed.items) && parsed.items.length > 0 && parsed.items[0].productId
+          ? parsed.items[0].productId
+          : null;
+      var foundProd = null;
+      if (itemProdId) {
+        var products = global.VV_Store.getProducts();
+        for (var p = 0; p < products.length; p++) {
+          if (products[p].id === itemProdId) {
+            foundProd = products[p];
+            break;
+          }
+        }
+      }
+      answerText = global.VV_Query.stockAnswer(foundProd);
+      showAnswerCard(answerText);
+      global.VV_Speech.speak(answerText, { autoRelisten: false });
+      return;
+    }
+
+    if (parsed.intent === "query_summary") {
+      var txs = global.VV_Store.getTransactions().slice().reverse();
+      var allProducts = global.VV_Store.getProducts();
+      var disputedIds = [];
+      for (var t = 0; t < txs.length; t++) {
+        if (txs[t].type === "udhaar" && global.VV_Store.getProofStatus(txs[t].id) === "disputed") {
+          disputedIds.push(txs[t].id);
+        }
+      }
+      var summary = global.VV_Query.summaryFor(txs, allProducts, new Date(), disputedIds);
+      showAnswerCard(summary.text);
+      global.VV_Speech.speak(summary.text, { autoRelisten: false });
+      return;
+    }
+
+    if (parsed.intent === "query_collections") {
+      var colTxs = global.VV_Store.getTransactions().slice().reverse();
+      var colCustomers = global.VV_Store.getCustomers();
+      var colDisputedIds = [];
+      for (var ct = 0; ct < colTxs.length; ct++) {
+        if (colTxs[ct].type === "udhaar" && global.VV_Store.getProofStatus(colTxs[ct].id) === "disputed") {
+          colDisputedIds.push(colTxs[ct].id);
+        }
+      }
+      var col = global.VV_Query.collectionsFor(colTxs, colCustomers, new Date(), colDisputedIds, 5);
+      if (col.rows.length === 0) {
+        showAnswerCard(col.text);
+      } else {
+        showAnswerCard("Pending udhaar", function (card) {
+          var ul = document.createElement("ul");
+          ul.className = "answer-collections-list";
+          for (var r = 0; r < col.rows.length; r++) {
+            var row = col.rows[r];
+            var li = document.createElement("li");
+            li.className = "answer-collections-row";
+
+            var left = document.createElement("div");
+            left.className = "answer-collections-left";
+            var nameSpan = document.createElement("span");
+            nameSpan.className = "answer-collections-name";
+            nameSpan.textContent = row.name;
+            left.appendChild(nameSpan);
+            if (row.disputed) {
+              var dispBadge = document.createElement("span");
+              dispBadge.className = "badge proof-badge proof-badge-amber";
+              dispBadge.textContent = "Disputed";
+              left.appendChild(dispBadge);
+            }
+
+            var right = document.createElement("div");
+            right.className = "answer-collections-right";
+            var amtSpan = document.createElement("span");
+            amtSpan.className = "answer-collections-amount";
+            amtSpan.textContent = "₹" + global.VV_Query.formatAmount(row.balance);
+            var daysSpan = document.createElement("span");
+            daysSpan.className = "answer-collections-days";
+            daysSpan.textContent = row.days + " din";
+            right.appendChild(amtSpan);
+            right.appendChild(daysSpan);
+
+            li.appendChild(left);
+            li.appendChild(right);
+            ul.appendChild(li);
+          }
+          card.appendChild(ul);
+
+          if (col.more > 0) {
+            var moreEl = document.createElement("div");
+            moreEl.className = "answer-collections-more";
+            moreEl.textContent = "Aur " + col.more + " customers pending hain.";
+            card.appendChild(moreEl);
+          }
+        });
+      }
+      global.VV_Speech.speak(col.text, { autoRelisten: false });
+    }
+  }
+
   function escapeRegex(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
@@ -303,8 +639,9 @@
     btn.className = "helper-btn";
     btn.textContent = label;
     btn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       clearIdlePrompt();
+      hideAnswerCard();
       hideQuestionBanner();
       setTranscriptDisplay(sentenceToSend, false);
       global.VV_Speech.handleTypedInput(sentenceToSend);
@@ -314,6 +651,7 @@
 
   function showQuestionBanner(questionText, parsed) {
     if (!els.questionBanner || !els.questionText || !els.questionHelpers) return;
+    hideAnswerCard();
     hideConfirmCard();
     els.questionText.textContent = questionText;
     els.questionHelpers.innerHTML = "";
@@ -396,7 +734,8 @@
   }
 
   function showConfirmCard(draft) {
-    if (!els.confirmCard || !draft || isEditMode) return;
+    if (!els.confirmCard || !draft || isEditMode || isUndoMode) return;
+    hideAnswerCard();
     hideQuestionBanner();
     lastConfirmDraft = draft;
 
@@ -718,6 +1057,7 @@
     editTotalManuallyEdited = Boolean(editOriginalDraft.totalOverridden);
 
     closeManualForm();
+    hideAnswerCard();
     hideQuestionBanner();
     setStatusBanner("", "");
     setEditError("");
@@ -868,7 +1208,8 @@
   }
 
   function openManualForm(prefillDraft) {
-    if (!els.manualFormCard || isEditMode) return;
+    if (!els.manualFormCard || isEditMode || isUndoMode) return;
+    hideAnswerCard();
     var typeVal = "udhaar";
     var custId = "";
     var prodId = "";
@@ -975,7 +1316,8 @@
         btn.textContent = cmd.label;
         btn.title = cmd.text;
         btn.addEventListener("click", function () {
-          if (isEditMode) return;
+          if (isEditMode || isUndoMode) return;
+          if (isBlockedByConfirmCardForText(cmd.text)) return;
           clearIdlePrompt();
           setTranscriptDisplay(cmd.text, false);
           global.VV_Speech.handleTypedInput(cmd.text);
@@ -1052,7 +1394,8 @@
     var txTypeMeta = {
       udhaar: { label: "Udhaar", cls: "badge-udhaar" },
       payment: { label: "Payment", cls: "badge-payment" },
-      sale: { label: "Cash Sale", cls: "badge-sale" }
+      sale: { label: "Cash Sale", cls: "badge-sale" },
+      reversal: { label: "Reversed entry", cls: "badge-reversal" }
     };
 
     for (var t = 0; t < transactions.length; t++) {
@@ -1063,14 +1406,16 @@
         Array.isArray(tx.warnings) && tx.warnings.length > 0
           ? tx.warnings.join(" • ")
           : "";
+      var isReversed = tx.status === "reversed";
 
       var itemEl = document.createElement("div");
-      itemEl.className = "recent-row";
+      itemEl.className = isReversed ? "recent-row recent-row-reversed" : "recent-row";
       itemEl.innerHTML =
         '<div class="recent-main">' +
           '<div class="recent-top">' +
             '<span class="badge ' + meta.cls + '">' + escapeHtml(meta.label) + "</span>" +
             '<span class="recent-who">' + escapeHtml(who) + "</span>" +
+            (isReversed ? '<span class="badge badge-reversed">Reversed</span>' : "") +
             '<span class="recent-amount">' + escapeHtml(formatRupees(tx.totalAmount)) + "</span>" +
           "</div>" +
           '<div class="recent-meta">' +
@@ -1117,9 +1462,10 @@
   }
 
   function handleTypedSubmit() {
-    if (isEditMode) return;
+    if (isEditMode || isUndoMode) return;
     var val = els.typedInput.value.trim();
     if (!val) return;
+    if (isBlockedByConfirmCardForText(val)) return;
     clearIdlePrompt();
     els.typedInput.value = "";
     setTranscriptDisplay(val, false);
@@ -1132,7 +1478,7 @@
       dryRun: false,
 
       onState: function (newState) {
-        if (isEditMode) {
+        if (isEditMode || isUndoMode) {
           updateStatePill("idle");
           return;
         }
@@ -1140,27 +1486,42 @@
       },
 
       onInterim: function (transcript) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         setTranscriptDisplay(transcript, true);
       },
 
       onFinal: function (text) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         lastFinalText = String(text == null ? "" : text).trim();
         setTranscriptDisplay(lastFinalText, false);
         setFailureNote(0);
       },
 
       onParsed: function (parsed) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         if (!parsed) return;
 
-        if (parsed.intent === "undo" || QUERY_INTENTS[parsed.intent]) {
-          clearIdlePrompt();
-          hideQuestionBanner();
-          setStatusBanner("neutral", "Yeh feature agle block mein aayega.");
+        if (parsed.intent === "undo") {
+          handleUndoCommand();
           return;
         }
+
+        if (QUERY_INTENTS[parsed.intent]) {
+          if (isConfirmCardVisible()) {
+            if ((Array.isArray(parsed.needs) && parsed.needs.length > 0) || parsed.question !== null) {
+              setTimeout(function () {
+                global.VV_Speech.cancelSpeech();
+                global.VV_Speech.stopListening();
+              }, 0);
+            }
+            setStatusBanner("neutral", "Pehle current entry confirm ya cancel karein.");
+            return;
+          }
+          handleQueryResult(parsed);
+          return;
+        }
+
+        hideAnswerCard();
 
         if (isCompleteDraft(parsed)) {
           var fromParsed = filterNonConfirmationUtterances(parsed.transcripts);
@@ -1177,11 +1538,18 @@
       },
 
       onReadback: function () {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
       },
 
       onQuestion: function (questionText, parsed) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
+        if (parsed && QUERY_INTENTS[parsed.intent] && isConfirmCardVisible()) {
+          setTimeout(function () {
+            global.VV_Speech.cancelSpeech();
+            global.VV_Speech.stopListening();
+          }, 0);
+          return;
+        }
         clearIdlePrompt();
         questionSourceText = lastFinalText || questionSourceText;
         setStatusBanner("", "");
@@ -1189,9 +1557,9 @@
       },
 
       onSpeak: function () {
-        if (isEditMode) {
+        if (isEditMode || isUndoMode) {
           setTimeout(function () {
-            if (isEditMode) {
+            if (isEditMode || isUndoMode) {
               global.VV_Speech.cancelSpeech();
               global.VV_Speech.stopListening();
             }
@@ -1200,8 +1568,9 @@
       },
 
       onConfirm: function (draft) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         clearIdlePrompt();
+        hideAnswerCard();
         var result = global.VV_Store.saveConfirmed(draft, collectedUtterances);
         collectedUtterances = [];
         questionSourceText = "";
@@ -1224,7 +1593,7 @@
       },
 
       onReject: function (rejectedDraft) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         var draftToEdit = rejectedDraft || global.VV_Speech.getDraft() || lastConfirmDraft;
         openEditMode(draftToEdit);
         // speech.js speaks "Kya galat hai? Theek kar dijiye." right after onReject returns;
@@ -1238,15 +1607,13 @@
       },
 
       onUndo: function () {
-        if (isEditMode) return;
-        clearIdlePrompt();
-        hideQuestionBanner();
-        setStatusBanner("neutral", "Yeh feature agle block mein aayega.");
+        handleUndoCommand();
       },
 
       onManualFallback: function (prefillDraft) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         clearIdlePrompt();
+        hideAnswerCard();
         hideQuestionBanner();
         hideConfirmCard();
         setStatusBanner("neutral", "Voice samajh nahi aaya. Neeche form bharein.");
@@ -1254,12 +1621,12 @@
       },
 
       onError: function (msg) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         setStatusBanner("error", msg);
       },
 
       onFailure: function (count) {
-        if (isEditMode) return;
+        if (isEditMode || isUndoMode) return;
         setFailureNote(count);
       },
 
@@ -1283,27 +1650,27 @@
     }
 
     els.micBtn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       clearIdlePrompt();
       setStatusBanner("", "");
       global.VV_Speech.toggleMic();
     });
 
     els.confirmBtn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       els.confirmBtn.disabled = true;
       clearIdlePrompt();
       global.VV_Speech.handleTypedInput("haan");
     });
 
     els.confirmEditBtn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       var currentDraft = global.VV_Speech.getDraft() || lastConfirmDraft;
       openEditMode(currentDraft);
     });
 
     els.confirmRejectBtn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       clearIdlePrompt();
       if (global.VV_Speech.getMode() === "confirm") {
         global.VV_Speech.handleTypedInput("nahi");
@@ -1405,7 +1772,7 @@
     });
 
     els.openManualBtn.addEventListener("click", function () {
-      if (isEditMode) return;
+      if (isEditMode || isUndoMode) return;
       openManualForm(null);
     });
 
@@ -1438,6 +1805,9 @@
       if (isEditMode) {
         exitEditMode();
       }
+      if (isUndoMode) {
+        closeUndoCard();
+      }
       global.VV_Store.resetDemoData();
       global.VV_Speech.reset();
       lastFinalText = "";
@@ -1445,6 +1815,7 @@
       collectedUtterances = [];
       lastConfirmDraft = null;
       clearIdlePrompt();
+      hideAnswerCard();
       hideQuestionBanner();
       hideConfirmCard();
       closeManualForm();
