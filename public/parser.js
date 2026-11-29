@@ -149,10 +149,29 @@
     // pichhla
     pichhla: "pichhla",
     pichla: "pichhla",
+    pichhli: "pichhla",
+    pichli: "pichhla",
     "पिछला": "pichhla",
+    "पिछली": "pichhla",
+    // entry & undo
+    entry: "entry",
+    "एंट्री": "entry",
+    "एन्ट्री": "entry",
+    undo: "undo",
+    wapas: "wapas",
+    "वापस": "wapas",
+    le: "le",
+    "ले": "le",
+    lo: "lo",
+    "लो": "lo",
     // hatao
     hatao: "hatao",
     "हटाओ": "hatao",
+    // stock
+    stock: "stock",
+    stok: "stock",
+    "स्टॉक": "stock",
+    "स्टोक": "stock",
     // aur
     aur: "aur",
     "और": "aur",
@@ -303,6 +322,19 @@
     sunao: true,
     batao: true,
     "|" : true
+  };
+
+  var UNDO_PHRASE_WORDS = {
+    pichhla: true,
+    last: true,
+    entry: true,
+    hatao: true,
+    undo: true,
+    wapas: true,
+    le: true,
+    lo: true,
+    kar: true,
+    "do": true
   };
 
   // ---------------------------------------------------------------------------
@@ -1373,9 +1405,23 @@
       }
     }
 
-    // 2. undo: contains pichhla + (entry | hatao | undo)
-    if (intent === "unknown") {
-      if (wordSet["pichhla"] && hasAny(["entry", "hatao", "undo"])) {
+    // 2. undo: every word belongs to undo phrase set (+ filler words) and includes an undo trigger
+    if (intent === "unknown" && nonSepWords.length > 0 && !hasAnyAmount) {
+      var allUndoWords = true;
+      for (var ui = 0; ui < nonSepWords.length; ui++) {
+        var uw = nonSepWords[ui];
+        if (!UNDO_PHRASE_WORDS[uw] && !FILLER_PARTICLES[uw]) {
+          allUndoWords = false;
+          break;
+        }
+      }
+      if (
+        allUndoWords &&
+        (wordSet["undo"] ||
+          wordSet["hatao"] ||
+          (wordSet["wapas"] && hasAny(["le", "lo", "kar", "do"])) ||
+          (hasAny(["pichhla", "last"]) && wordSet["entry"]))
+      ) {
         intent = "undo";
       }
     }
@@ -1396,10 +1442,10 @@
       ) {
         intent = "query_summary";
       }
-      // 3c. query_stock: kitna + (bacha | stock), OR <product> + stock
+      // 3c. query_stock: stock keyword, OR kitna + bacha
       else if (
-        (wordSet["kitna"] && hasAny(["bacha", "stock", "स्टॉक"])) ||
-        (productOccurrences.length > 0 && hasAny(["stock", "स्टॉक"]))
+        wordSet["stock"] ||
+        (wordSet["kitna"] && wordSet["bacha"])
       ) {
         intent = "query_stock";
         if (items.length === 0 && productOccurrences.length > 0) {

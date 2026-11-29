@@ -97,6 +97,50 @@
     return msg;
   }
 
+  function stockOverview(products) {
+    var list = Array.isArray(products) ? products : [];
+    var rows = [];
+    var lowStock = [];
+
+    for (var i = 0; i < list.length; i++) {
+      var prod = list[i];
+      if (!prod || typeof prod !== "object") continue;
+      var name = prod.name == null ? "" : String(prod.name);
+      var stock = round2(toFiniteNumber(prod.stock));
+      var unit = prod.unit == null ? "" : String(prod.unit);
+      var reorderLevel =
+        typeof prod.reorderLevel === "number" && isFinite(prod.reorderLevel)
+          ? prod.reorderLevel
+          : null;
+      var low = reorderLevel !== null && stock <= reorderLevel;
+      if (low) {
+        lowStock.push(name);
+      }
+      rows.push({
+        id: prod.id == null ? null : prod.id,
+        name: name,
+        stock: stock,
+        unit: unit,
+        reorderLevel: reorderLevel,
+        low: low
+      });
+    }
+
+    var text =
+      rows.length +
+      " items tracked hain. " +
+      (lowStock.length > 0 ? "Kam stock: " + lowStock.join(", ") + "." : "Kam stock koi nahi.");
+
+    return {
+      total: rows.length,
+      rows: rows,
+      lowStock: lowStock,
+      text: text,
+      spokenText: text,
+      shownText: text
+    };
+  }
+
   function toDateObj(val) {
     if (val instanceof Date) {
       return isNaN(val.getTime()) ? null : val;
@@ -412,6 +456,7 @@
     formatAmount: formatAmount,
     balanceAnswer: balanceAnswer,
     stockAnswer: stockAnswer,
+    stockOverview: stockOverview,
     summaryFor: summaryFor,
     collectionsFor: collectionsFor,
     undoTarget: undoTarget

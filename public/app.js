@@ -498,13 +498,53 @@
     }
 
     if (parsed.intent === "query_stock") {
-      var itemProdId =
-        Array.isArray(parsed.items) && parsed.items.length > 0 && parsed.items[0].productId
-          ? parsed.items[0].productId
-          : null;
+      var products = global.VV_Store.getProducts();
+      var hasParsedItem = Array.isArray(parsed.items) && parsed.items.length > 0;
+      if (!hasParsedItem) {
+        var overview = global.VV_Query.stockOverview(products);
+        showAnswerCard(overview.text, function (card) {
+          if (!overview.rows || overview.rows.length === 0) return;
+          var ul = document.createElement("ul");
+          ul.className = "answer-collections-list";
+          for (var r = 0; r < overview.rows.length; r++) {
+            var row = overview.rows[r];
+            var li = document.createElement("li");
+            li.className = "answer-collections-row";
+
+            var left = document.createElement("div");
+            left.className = "answer-collections-left";
+            var nameSpan = document.createElement("span");
+            nameSpan.className = "answer-collections-name";
+            nameSpan.textContent = row.name;
+            left.appendChild(nameSpan);
+            if (row.low) {
+              var lowBadge = document.createElement("span");
+              lowBadge.className = "badge proof-badge proof-badge-amber";
+              lowBadge.textContent = "Kam stock";
+              left.appendChild(lowBadge);
+            }
+
+            var right = document.createElement("div");
+            right.className = "answer-collections-right";
+            var qtySpan = document.createElement("span");
+            qtySpan.className = "answer-collections-amount";
+            qtySpan.textContent =
+              global.VV_Query.formatAmount(row.stock) + (row.unit ? " " + row.unit : "");
+            right.appendChild(qtySpan);
+
+            li.appendChild(left);
+            li.appendChild(right);
+            ul.appendChild(li);
+          }
+          card.appendChild(ul);
+        });
+        global.VV_Speech.speak(overview.text, { autoRelisten: false });
+        return;
+      }
+
+      var itemProdId = parsed.items[0].productId || null;
       var foundProd = null;
       if (itemProdId) {
-        var products = global.VV_Store.getProducts();
         for (var p = 0; p < products.length; p++) {
           if (products[p].id === itemProdId) {
             foundProd = products[p];

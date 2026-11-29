@@ -615,6 +615,59 @@
             assertEq(target.ok, true, "undoTarget skips reversed pair and finds txA");
             assertEq(target.tx.id, "tx_a", "txA is now the last effective non-opening entry");
           }
+        },
+        {
+          id: "R15",
+          section: "Stock Overview",
+          desc: "stockOverview lists all tracked products, names low stock, and matches spoken and shown text",
+          run: function () {
+            var prods = frozenFixture([
+              makeProduct({ id: "p1", name: "Cheeni", stock: 25, unit: "kg", reorderLevel: 5 }),
+              makeProduct({ id: "p2", name: "Dal", stock: 5, unit: "kg", reorderLevel: 5 }),
+              makeProduct({ id: "p3", name: "Tel", stock: 2, unit: "litre", reorderLevel: 3 })
+            ]);
+            var res = window.VV_Query.stockOverview(prods);
+            assertEq(res.total, 3, "total tracked count");
+            assertEq(res.rows.length, 3, "all 3 products listed");
+            assertEq(res.rows[0].name, "Cheeni", "row 0 name");
+            assertEq(res.rows[0].stock, 25, "row 0 stock");
+            assertEq(res.rows[0].unit, "kg", "row 0 unit");
+            assertEq(res.rows[0].low, false, "row 0 not low");
+            assertEq(res.rows[1].name, "Dal", "row 1 name");
+            assertEq(res.rows[1].low, true, "row 1 low at reorderLevel");
+            assertEq(res.rows[2].name, "Tel", "row 2 name");
+            assertEq(res.rows[2].low, true, "row 2 low below reorderLevel");
+            assertEq(res.lowStock.join(","), "Dal,Tel", "lowStock names");
+            assertEq(res.text, "3 items tracked hain. Kam stock: Dal, Tel.", "overview text");
+            assertEq(res.spokenText, res.shownText, "spoken text equals shown text");
+            assertEq(res.spokenText, res.text, "spoken text matches text");
+          }
+        },
+        {
+          id: "R16",
+          section: "Stock Overview",
+          desc: "stockOverview with no low stock and empty catalog; stockAnswer(null) keeps not-tracked message",
+          run: function () {
+            var healthy = frozenFixture([
+              makeProduct({ id: "p1", name: "Aata", stock: 30, unit: "packet", reorderLevel: 8 }),
+              makeProduct({ id: "p2", name: "Namak", stock: 25, unit: "packet", reorderLevel: 5 })
+            ]);
+            var resHealthy = window.VV_Query.stockOverview(healthy);
+            assertEq(resHealthy.lowStock.length, 0, "no low stock");
+            assertEq(resHealthy.text, "2 items tracked hain. Kam stock koi nahi.", "no low stock text");
+            assertEq(resHealthy.spokenText, resHealthy.shownText, "spoken equals shown");
+
+            var resEmpty = window.VV_Query.stockOverview(frozenFixture([]));
+            assertEq(resEmpty.total, 0, "empty catalog total");
+            assertEq(resEmpty.rows.length, 0, "empty catalog rows");
+            assertEq(resEmpty.text, "0 items tracked hain. Kam stock koi nahi.", "empty catalog text");
+
+            assertEq(
+              window.VV_Query.stockAnswer(null),
+              "Ye item stock me track nahi hai.",
+              "missing spoken item keeps not tracked message"
+            );
+          }
         }
       ];
 
