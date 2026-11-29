@@ -117,6 +117,7 @@
   <script src="speech.js"></script>
   <script src="seed.js"></script>
   <script src="proof-logic.js"></script>
+  <script src="entity-logic.js"></script>
   <script src="store.js"></script>
   <script>
     (function () {
@@ -1111,6 +1112,159 @@
             window.VV_Store.resetDemoData();
             assertEq(findCustomer("Anil Kumar"), null, "resetDemoData removes added customer");
             assertEq(window.VV_Store.getCustomers().length, 5, "back to 5 seed customers");
+          }
+        },
+        {
+          id: "IT1",
+          section: "Add Product",
+          desc: "addProduct with stock creates a tracked product that survives reload and is returned by getProducts",
+          run: function () {
+            var res = window.VV_Store.addProduct({ name: "  almond   oil ", unit: "litre", price: 450, stock: 10 });
+            assertEq(res.ok, true, "addProduct ok");
+            assertEq(res.product.id, "p9", "id p9 after p1..p8");
+            assertEq(res.product.name, "Almond Oil", "normalized name");
+            assertEq(res.product.unit, "litre", "unit litre");
+            assertEq(res.product.price, 450, "price 450");
+            assertEq(res.product.stock, 10, "stock 10");
+            assertEq(res.product.tracked, true, "tracked true");
+            assertEq(res.product.reorderLevel, 0, "reorderLevel 0");
+            assertEq(res.product.aliases.join(","), "almond oil,almondoil", "aliases format");
+
+            var ctx = window.VV_Store.getContext();
+            var inCtx = ctx.products.some(function (p) { return p.id === "p9" && p.name === "Almond Oil"; });
+            assertEq(inCtx, true, "appears in getContext");
+
+            window.VV_Store.init();
+            var loaded = findProduct("Almond Oil");
+            assert(loaded !== null, "survived reload");
+            assertEq(loaded.stock, 10, "stock survived reload");
+            assertEq(loaded.tracked, true, "tracked survived reload");
+            assertEq(findProduct("Cheeni").tracked, true, "seed product has tracked true in getProducts");
+          }
+        },
+        {
+          id: "IT2",
+          section: "Add Product",
+          desc: "addProduct without stock creates an untracked product (tracked false, stock 0)",
+          run: function () {
+            var res = window.VV_Store.addProduct({ name: "Agarbatti", unit: "packet", price: 10 });
+            assertEq(res.ok, true, "addProduct without stock ok");
+            assertEq(res.product.tracked, false, "tracked false");
+            assertEq(res.product.stock, 0, "stock 0");
+            assertEq(res.product.reorderLevel, 0, "reorderLevel 0");
+            assertEq(res.product.aliases.join(","), "agarbatti", "single alias when key equals lowercase");
+
+            window.VV_Store.init();
+            var loaded = findProduct("Agarbatti");
+            assert(loaded !== null, "untracked product survived reload");
+            assertEq(loaded.tracked, false, "getProducts returns tracked false");
+            assertEq(loaded.stock, 0, "getProducts returns stock 0");
+          }
+        },
+        {
+          id: "IT3",
+          section: "Add Product",
+          desc: "invalid input, duplicate name, and duplicate alias are rejected and nothing is written",
+          run: function () {
+            assertEq(window.VV_Store.addProduct({ name: "Almond Oil", unit: "litre", price: 450, stock: 10 }).ok, true, "setup Almond Oil");
+            var countBefore = window.VV_Store.getProducts().length;
+            var storageBefore = localStorage.getItem(STORAGE_KEY);
+
+            var cases = [
+              { name: "  ", unit: "kg", price: 50, stock: 5 },
+              { name: "Bad Unit Item", unit: "gallon", price: 50, stock: 5 },
+              { name: "Zero Price", unit: "kg", price: 0, stock: 5 },
+              { name: "Cap Price", unit: "kg", price: 1000001, stock: 5 },
+              { name: "Neg Stock", unit: "kg", price: 50, stock: -1 },
+              { name: "almond oil", unit: "litre", price: 400, stock: 2 },
+              { name: "AlmondOil", unit: "litre", price: 400, stock: 2 },
+              { name: "oil", unit: "litre", price: 200, stock: 5 },
+              { name: "sugar", unit: "kg", price: 60, stock: 5 }
+            ];
+            for (var i = 0; i < cases.length; i++) {
+              var r = window.VV_Store.addProduct(cases[i]);
+              assertEq(r.ok, false, "case " + i + " rejected");
+              assert(typeof r.error === "string" && r.error.length > 0, "case " + i + " has error message");
+            }
+            assertEq(window.VV_Store.getProducts().length, countBefore, "no product added");
+            assertEq(localStorage.getItem(STORAGE_KEY), storageBefore, "storage untouched");
+          }
+        },
+        {
+          id: "IT4",
+          section: "Add Product",
+          desc: "selling untracked product leaves stock unchanged and adds no stock low; tracked new & seed products deduct stock",
+          run: function () {
+            var untracked = window.VV_Store.addProduct({ name: "Agarbatti", unit: "packet", price: 10 }).product;
+            var trackedNew = window.VV_Store.addProduct({ name: "Almond Oil", unit: "litre", price: 450, stock: 10 }).product;
+            var cheeniBefore = findProduct("Cheeni").stock;
+
+            var draftUntracked = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [{ productId: untracked.id, name: untracked.name, qty: 5, unit: untracked.unit, rate: 10, amount: 50 }],
+              totalAmount: 50,
+              cashAmount: 0,
+              creditAmount: 50,
+              needs: [],
+              question: null,
+              warnings: []
+            };
+            var resU = window.VV_Store.saveConfirmed(draftUntracked, ["Manual entry"]);
+            assertEq(resU.ok, true, "untracked sale ok");
+            assertEq(findProduct("Agarbatti").stock, 0, "untracked stock unchanged");
+            assertEq(resU.warnings.indexOf("stock low"), -1, "no stock low warning");
+            assertEq(resU.transaction.stockDeducted.length, 0, "stockDeducted empty");
+            assertEq(resU.transaction.items[0].tracked, false, "tx item marked tracked false");
+
+            var draftTracked = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [
+                { productId: trackedNew.id, name: trackedNew.name, qty: 2, unit: trackedNew.unit, rate: 450, amount: 900 },
+                { productId: "p1", name: "Cheeni", qty: 3, unit: "kg", rate: 50, amount: 150 }
+              ],
+              totalAmount: 1050,
+              cashAmount: 0,
+              creditAmount: 1050,
+              needs: [],
+              question: null,
+              warnings: []
+            };
+            var resT = window.VV_Store.saveConfirmed(draftTracked, ["Manual entry"]);
+            assertEq(resT.ok, true, "tracked sale ok");
+            assertEq(findProduct("Almond Oil").stock, 8, "new tracked product stock 10 -> 8");
+            assertEq(findProduct("Cheeni").stock, cheeniBefore - 3, "seed product stock deducted");
+          }
+        },
+        {
+          id: "IT5",
+          section: "Add Product",
+          desc: "undoing a sale of an untracked product restores customer balance (stockDeducted empty) and does not touch stock",
+          run: function () {
+            var untracked = window.VV_Store.addProduct({ name: "Agarbatti", unit: "packet", price: 10 }).product;
+            var balBefore = findCustomer("Suresh Gupta").balance;
+
+            var draft = {
+              intent: "udhaar",
+              customer: { matched: { id: "c3", name: "Suresh Gupta" }, candidates: [], spokenName: "Suresh" },
+              items: [{ productId: untracked.id, name: untracked.name, qty: 5, unit: untracked.unit, rate: 10, amount: 50 }],
+              totalAmount: 50,
+              cashAmount: 0,
+              creditAmount: 50,
+              needs: [],
+              question: null,
+              warnings: []
+            };
+            var saved = window.VV_Store.saveConfirmed(draft, ["Manual entry"]);
+            assertEq(saved.ok, true, "saved");
+            assertEq(saved.transaction.stockDeducted.length, 0, "stockDeducted empty");
+            assertEq(findCustomer("Suresh Gupta").balance, balBefore + 50, "balance rose by 50");
+
+            var rev = window.VV_Store.reverseTransaction(saved.transaction.id);
+            assertEq(rev.ok, true, "reversal ok");
+            assertEq(findCustomer("Suresh Gupta").balance, balBefore, "balance restored");
+            assertEq(findProduct("Agarbatti").stock, 0, "untracked stock untouched");
           }
         }
       ];

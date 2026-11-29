@@ -73,6 +73,9 @@
   var manualRows = [{ productId: "", qty: "", rate: "" }];
   var historyFilter = "all";
   var expandedCustomerIds = {};
+  var historyItemsExpanded = false;
+  var manualAddItemCtrl = null;
+  var historyAddItemCtrl = null;
   var ownerSheetLastFocusEl = null;
   var ownerSaveStatusTimer = null;
   var sessionDukaanId = "";
@@ -1358,6 +1361,254 @@
     }
   }
 
+  function showBannerEl(bannerEl, kind, message) {
+    if (!bannerEl) return;
+    if (!message) {
+      bannerEl.hidden = true;
+      bannerEl.textContent = "";
+      bannerEl.className = "banner";
+      return;
+    }
+    bannerEl.hidden = false;
+    bannerEl.className = "banner banner-" + kind;
+    bannerEl.textContent = message;
+  }
+
+  function refreshProductDependents() {
+    renderLedger();
+    renderHistory();
+    renderManualItemRows();
+  }
+
+  function getAllowedItemUnits() {
+    var base =
+      global.VV_Entity && Array.isArray(global.VV_Entity.ALLOWED_UNITS)
+        ? global.VV_Entity.ALLOWED_UNITS.slice()
+        : ["kg", "gram", "litre", "ml", "packet", "piece", "dozen"];
+    var products = global.VV_Store.getProducts();
+    for (var i = 0; i < products.length; i++) {
+      var u = String(products[i].unit || "").trim().toLowerCase();
+      if (u && base.indexOf(u) === -1) {
+        base.push(u);
+      }
+    }
+    return base;
+  }
+
+  function createAddItemController(containerEl, idPrefix, onSaved) {
+    if (!containerEl) return null;
+    containerEl.innerHTML = "";
+
+    function makeField(labelText, inputEl, hintText) {
+      var wrap = document.createElement("div");
+      wrap.className = "form-field";
+      var lbl = document.createElement("label");
+      lbl.className = "field-label";
+      lbl.setAttribute("for", inputEl.id);
+      lbl.textContent = labelText;
+      wrap.appendChild(lbl);
+      wrap.appendChild(inputEl);
+      if (hintText) {
+        var hint = document.createElement("div");
+        hint.className = "field-hint item-stock-hint";
+        hint.textContent = hintText;
+        wrap.appendChild(hint);
+      }
+      return wrap;
+    }
+
+    var nameInput = document.createElement("input");
+    nameInput.id = idPrefix + "-item-name";
+    nameInput.type = "text";
+    nameInput.maxLength = 40;
+    nameInput.className = "field-control";
+    nameInput.placeholder = "Item ka naam";
+    nameInput.autocomplete = "off";
+
+    var unitSelect = document.createElement("select");
+    unitSelect.id = idPrefix + "-item-unit";
+    unitSelect.className = "field-control";
+
+    function populateUnits(keepValue) {
+      var units = getAllowedItemUnits();
+      unitSelect.innerHTML = "";
+      for (var i = 0; i < units.length; i++) {
+        var opt = document.createElement("option");
+        opt.value = units[i];
+        opt.textContent = units[i];
+        unitSelect.appendChild(opt);
+      }
+      unitSelect.value = keepValue || (units.length > 0 ? units[0] : "");
+    }
+    populateUnits("");
+
+    var priceInput = document.createElement("input");
+    priceInput.id = idPrefix + "-item-price";
+    priceInput.type = "number";
+    priceInput.step = "any";
+    priceInput.min = "0";
+    priceInput.className = "field-control";
+    priceInput.placeholder = "0";
+
+    var stockInput = document.createElement("input");
+    stockInput.id = idPrefix + "-item-stock";
+    stockInput.type = "number";
+    stockInput.step = "any";
+    stockInput.min = "0";
+    stockInput.className = "field-control";
+    stockInput.placeholder = "Khali chhodein";
+
+    var grid = document.createElement("div");
+    grid.className = "inline-item-grid";
+    grid.appendChild(makeField("Unit", unitSelect));
+    grid.appendChild(makeField("Rate (₹ per unit)", priceInput));
+
+    var errorEl = document.createElement("div");
+    errorEl.id = idPrefix + "-item-error";
+    errorEl.className = "banner banner-error";
+    errorEl.hidden = true;
+
+    var actions = document.createElement("div");
+    actions.className = "confirm-actions";
+
+    var saveBtn = document.createElement("button");
+    saveBtn.id = idPrefix + "-item-save-btn";
+    saveBtn.type = "button";
+    saveBtn.className = "btn btn-primary btn-sm";
+    saveBtn.textContent = "Save";
+    saveBtn.disabled = false;
+
+    var cancelBtn = document.createElement("button");
+    cancelBtn.id = idPrefix + "-item-cancel-btn";
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn btn-outline btn-sm";
+    cancelBtn.textContent = "Cancel";
+
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+
+    containerEl.appendChild(makeField("Item ka naam", nameInput));
+    containerEl.appendChild(grid);
+    containerEl.appendChild(
+      makeField("Opening stock (optional)", stockInput, "Khali chhodein to stock track nahi hoga")
+    );
+    containerEl.appendChild(errorEl);
+    containerEl.appendChild(actions);
+
+    function currentPayload() {
+      return {
+        name: nameInput.value,
+        unit: unitSelect.value,
+        price: priceInput.value,
+        stock: stockInput.value
+      };
+    }
+
+    function runLiveValidation() {
+      var p = currentPayload();
+      if (!String(p.name).trim() && !String(p.price).trim() && !String(p.stock).trim()) {
+        setInlineError(errorEl, "");
+        return;
+      }
+      if (!global.VV_Entity || typeof global.VV_Entity.validateNewProduct !== "function") {
+        return;
+      }
+      var check = global.VV_Entity.validateNewProduct(p, global.VV_Store.getProducts());
+      setInlineError(errorEl, check.ok ? "" : check.message);
+    }
+
+    function resetFields() {
+      nameInput.value = "";
+      populateUnits("");
+      priceInput.value = "";
+      stockInput.value = "";
+      setInlineError(errorEl, "");
+      saveBtn.disabled = false;
+    }
+
+    function close() {
+      containerEl.hidden = true;
+      resetFields();
+    }
+
+    function open() {
+      if (isEditMode || isUndoMode) return;
+      resetFields();
+      saveBtn.disabled = false;
+      containerEl.hidden = false;
+      nameInput.focus();
+    }
+
+    function handleSubmit() {
+      if (isEditMode || isUndoMode || saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      setInlineError(errorEl, "");
+
+      var payload = currentPayload();
+      if (global.VV_Entity && typeof global.VV_Entity.validateNewProduct === "function") {
+        var check = global.VV_Entity.validateNewProduct(payload, global.VV_Store.getProducts());
+        if (!check || !check.ok) {
+          setInlineError(errorEl, (check && check.message) || "Sahi item details daalein.");
+          saveBtn.disabled = false;
+          return;
+        }
+      }
+
+      var res = global.VV_Store.addProduct(payload);
+      if (!res || !res.ok) {
+        setInlineError(errorEl, (res && res.error) || "Item add nahi ho saka.");
+        saveBtn.disabled = false;
+        return;
+      }
+
+      var added = res.product;
+      close();
+      if (typeof onSaved === "function") {
+        onSaved(added);
+      }
+    }
+
+    nameInput.addEventListener("input", runLiveValidation);
+    unitSelect.addEventListener("input", runLiveValidation);
+    unitSelect.addEventListener("change", runLiveValidation);
+    priceInput.addEventListener("input", runLiveValidation);
+    stockInput.addEventListener("input", runLiveValidation);
+
+    function onEnterSubmit(e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleSubmit();
+      }
+    }
+    nameInput.addEventListener("keydown", onEnterSubmit);
+    priceInput.addEventListener("keydown", onEnterSubmit);
+    stockInput.addEventListener("keydown", onEnterSubmit);
+
+    saveBtn.addEventListener("click", handleSubmit);
+    cancelBtn.addEventListener("click", function () {
+      if (isEditMode || isUndoMode) return;
+      close();
+    });
+
+    return {
+      open: open,
+      close: close,
+      isOpen: function () { return !containerEl.hidden; }
+    };
+  }
+
+  function closeManualAddItem() {
+    if (manualAddItemCtrl) {
+      manualAddItemCtrl.close();
+    }
+  }
+
+  function closeHistoryAddItem() {
+    if (historyAddItemCtrl) {
+      historyAddItemCtrl.close();
+    }
+  }
+
   function isRowEmpty(row) {
     if (!row) return true;
     var pid = String(row.productId || "").trim();
@@ -1572,6 +1823,7 @@
     if (!els.manualFormCard || isEditMode || isUndoMode) return;
     hideAnswerCard();
     closeManualAddCustomer();
+    closeManualAddItem();
 
     var typeVal = "udhaar";
     var custId = "";
@@ -1623,6 +1875,7 @@
     if (!els.manualFormCard) return;
     els.manualFormCard.hidden = true;
     closeManualAddCustomer();
+    closeManualAddItem();
     setManualError("");
     if (els.manualSaveBtn) els.manualSaveBtn.disabled = false;
   }
@@ -2080,6 +2333,75 @@
       emptyCard.appendChild(createEmptyStateBox("Abhi koi entry nahi hai.", "history"));
       els.historyList.appendChild(emptyCard);
     }
+
+    renderHistoryItems();
+  }
+
+  function renderHistoryItems() {
+    if (!els.historyItemsCard || !els.historyItemsList) return;
+    var products = global.VV_Store.getProducts();
+
+    if (els.historyItemsCount) {
+      els.historyItemsCount.textContent = String(products.length);
+    }
+    if (els.historyItemsToggle) {
+      els.historyItemsToggle.setAttribute("aria-expanded", historyItemsExpanded ? "true" : "false");
+    }
+    if (els.historyItemsBody) {
+      els.historyItemsBody.hidden = !historyItemsExpanded;
+    }
+
+    els.historyItemsList.innerHTML = "";
+    if (products.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-note";
+      empty.textContent = "Abhi koi item nahi hai.";
+      els.historyItemsList.appendChild(empty);
+      return;
+    }
+
+    for (var i = 0; i < products.length; i++) {
+      var prod = products[i];
+      var row = document.createElement("div");
+      row.className = "history-item-row";
+
+      var main = document.createElement("div");
+      main.className = "history-item-main";
+
+      var nameEl = document.createElement("div");
+      nameEl.className = "history-item-name";
+      nameEl.textContent = prod.name;
+      main.appendChild(nameEl);
+
+      var metaEl = document.createElement("div");
+      metaEl.className = "history-item-meta";
+      metaEl.textContent =
+        prod.unit + " • ₹" + formatNumber(prod.price) + "/" + prod.unit;
+      main.appendChild(metaEl);
+
+      var right = document.createElement("div");
+      right.className = "history-item-right";
+
+      if (prod.tracked === false) {
+        var notTrackedBadge = document.createElement("span");
+        notTrackedBadge.className = "badge proof-badge-grey";
+        notTrackedBadge.textContent = "Not tracked";
+        right.appendChild(notTrackedBadge);
+      } else {
+        var isLow =
+          typeof prod.reorderLevel === "number" &&
+          isFinite(prod.reorderLevel) &&
+          prod.stock <= prod.reorderLevel;
+        var stockEl = document.createElement("span");
+        stockEl.className = "history-item-stock" + (isLow ? " is-low" : "");
+        stockEl.textContent = "Stock: " + formatNumber(prod.stock) + " " + prod.unit;
+        right.appendChild(stockEl);
+      }
+
+      row.appendChild(main);
+      row.appendChild(right);
+      els.historyItemsList.appendChild(row);
+    }
   }
 
   function switchTab(tabName) {
@@ -2491,6 +2813,29 @@
     if (els.manualNewCustomerBtn) {
       els.manualNewCustomerBtn.addEventListener("click", openManualAddCustomer);
     }
+    if (els.manualNewItemBtn) {
+      els.manualNewItemBtn.addEventListener("click", function () {
+        if (isEditMode || isUndoMode || !manualAddItemCtrl) return;
+        manualAddItemCtrl.open();
+      });
+    }
+    if (els.historyItemsToggle) {
+      els.historyItemsToggle.addEventListener("click", function () {
+        if (isEditMode || isUndoMode) return;
+        historyItemsExpanded = !historyItemsExpanded;
+        renderHistoryItems();
+      });
+    }
+    if (els.historyNewItemBtn) {
+      els.historyNewItemBtn.addEventListener("click", function () {
+        if (isEditMode || isUndoMode || !historyAddItemCtrl) return;
+        if (!historyItemsExpanded) {
+          historyItemsExpanded = true;
+          renderHistoryItems();
+        }
+        historyAddItemCtrl.open();
+      });
+    }
     if (els.manualAddCustomerCancelBtn) {
       els.manualAddCustomerCancelBtn.addEventListener("click", closeManualAddCustomer);
     }
@@ -2564,7 +2909,9 @@
       hideConfirmCard();
       closeManualForm();
       closeLedgerAddCustomer();
+      closeHistoryAddItem();
       setStatusBanner("", "");
+      showBannerEl(els.historyBanner, "", "");
       if (global.VV_ProofUI) {
         global.VV_ProofUI.resetUi();
       }
@@ -2572,8 +2919,10 @@
       setTranscriptDisplay("", false);
       historyFilter = "all";
       expandedCustomerIds = {};
+      historyItemsExpanded = false;
       renderLedger();
       renderHistory();
+      renderManualItemRows();
       return true;
     }
 
@@ -2866,6 +3215,13 @@
     els.historyTotalBaaki = $("history-total-baaki");
     els.historyFilters = $("history-filters");
     els.historyList = $("history-list");
+    els.historyItemsCard = $("history-items-card");
+    els.historyItemsToggle = $("history-items-toggle");
+    els.historyItemsCount = $("history-items-count");
+    els.historyItemsBody = $("history-items-body");
+    els.historyNewItemBtn = $("history-new-item-btn");
+    els.historyAddItemBox = $("history-add-item-box");
+    els.historyItemsList = $("history-items-list");
     els.disputesList = $("disputes-list");
     els.transcriptBox = $("transcript-box");
     els.micBtn = $("mic-btn");
@@ -2921,6 +3277,8 @@
     els.manualItemsList = $("manual-items-list");
     els.manualAddRowBtn = $("manual-add-row-btn");
     els.manualLiveTotal = $("manual-live-total");
+    els.manualNewItemBtn = $("manual-new-item-btn");
+    els.manualAddItemBox = $("manual-add-item-box");
     els.manualAmountWrap = $("manual-amount-wrap");
     els.manualAmount = $("manual-amount");
     els.manualError = $("manual-error");
@@ -3070,6 +3428,35 @@
       });
     }
     initSpeech();
+    manualAddItemCtrl = createAddItemController(els.manualAddItemBox, "manual", function (added) {
+      var targetIdx = -1;
+      for (var i = 0; i < manualRows.length; i++) {
+        if (!String(manualRows[i].productId || "").trim()) {
+          targetIdx = i;
+          break;
+        }
+      }
+      var rateStr = formatNumber(added.price);
+      if (targetIdx !== -1) {
+        manualRows[targetIdx].productId = added.id;
+        manualRows[targetIdx].rate = rateStr;
+      } else {
+        var maxRows = global.VV_Manual ? global.VV_Manual.MAX_ROWS : 10;
+        if (manualRows.length < maxRows) {
+          manualRows.push({ productId: added.id, qty: "", rate: rateStr });
+        } else {
+          manualRows[manualRows.length - 1].productId = added.id;
+          manualRows[manualRows.length - 1].rate = rateStr;
+        }
+      }
+      refreshProductDependents();
+      setManualError("");
+      setStatusBanner("success", "Naya item " + added.name + " add hua.", null);
+    });
+    historyAddItemCtrl = createAddItemController(els.historyAddItemBox, "history", function (added) {
+      refreshProductDependents();
+      showBannerEl(els.historyBanner, "success", "Naya item " + added.name + " add hua.");
+    });
     renderQuickCommands();
     renderLedger();
     renderHistory();

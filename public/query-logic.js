@@ -88,6 +88,9 @@
       return "Ye item stock me track nahi hai.";
     }
     var name = product.name == null ? "" : String(product.name);
+    if (product.tracked === false) {
+      return name + " ka stock track nahi ho raha.";
+    }
     var stock = round2(toFiniteNumber(product.stock));
     var unit = product.unit == null ? "" : String(product.unit);
     var msg = name + " ka stock " + formatAmount(stock) + (unit ? " " + unit : "") + " bacha hai.";
@@ -105,6 +108,7 @@
     for (var i = 0; i < list.length; i++) {
       var prod = list[i];
       if (!prod || typeof prod !== "object") continue;
+      if (prod.tracked === false) continue;
       var name = prod.name == null ? "" : String(prod.name);
       var stock = round2(toFiniteNumber(prod.stock));
       var unit = prod.unit == null ? "" : String(prod.unit);
@@ -221,6 +225,7 @@
         if (
           prod &&
           typeof prod === "object" &&
+          prod.tracked !== false &&
           typeof prod.stock === "number" &&
           isFinite(prod.stock) &&
           typeof prod.reorderLevel === "number" &&

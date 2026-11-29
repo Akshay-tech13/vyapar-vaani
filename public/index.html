@@ -229,6 +229,10 @@
               <button id="manual-add-row-btn" type="button" class="btn btn-outline btn-sm">+ Add another item</button>
               <div id="manual-live-total" class="manual-live-total">Total: ₹0</div>
             </div>
+            <div class="manual-new-item-wrap">
+              <button id="manual-new-item-btn" type="button" class="inline-link-btn">+ Naya item</button>
+            </div>
+            <div id="manual-add-item-box" class="inline-item-box" hidden></div>
           </div>
 
           <div id="manual-amount-wrap" class="form-field">
@@ -315,6 +319,31 @@
         </div>
 
         <div id="history-list" class="history-list"></div>
+
+        <div id="history-items-card" class="history-card history-items-card">
+          <button
+            id="history-items-toggle"
+            type="button"
+            class="history-card-header history-items-header"
+            aria-expanded="false"
+            aria-controls="history-items-body"
+          >
+            <div class="history-card-top">
+              <div class="history-card-title">
+                <span class="customer-name">Items</span>
+                <span id="history-items-count" class="badge proof-badge-grey">0</span>
+              </div>
+              <span class="history-card-chevron" aria-hidden="true">▸</span>
+            </div>
+          </button>
+          <div id="history-items-body" class="history-card-entries history-items-body" hidden>
+            <div class="history-items-toolbar">
+              <button id="history-new-item-btn" type="button" class="btn btn-outline btn-sm">+ Naya item</button>
+            </div>
+            <div id="history-add-item-box" class="inline-item-box" hidden></div>
+            <div id="history-items-list" class="history-items-list"></div>
+          </div>
+        </div>
       </section>
 
       <!-- DISPUTES VIEW -->

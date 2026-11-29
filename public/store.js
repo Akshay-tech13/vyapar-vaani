@@ -295,7 +295,11 @@
 
   function getProducts() {
     ensureInitialized();
-    return deepClone(state.products);
+    return state.products.map(function (p) {
+      var copy = deepClone(p);
+      copy.tracked = p.tracked !== false;
+      return copy;
+    });
   }
 
   function getTransactions() {
@@ -462,7 +466,7 @@
         addUniqueWarning(storeWarnings, "unit assumed");
       }
 
-      if (qty > 0) {
+      if (qty > 0 && prod.tracked !== false) {
         var deductedQty = 0;
         if (qty > prod.stock) {
           addUniqueWarning(storeWarnings, "stock low");
@@ -487,7 +491,7 @@
         unit: String(rawItem.unit || prod.unit),
         rate: rate,
         amount: amount,
-        tracked: true
+        tracked: prod.tracked !== false
       });
     }
 
@@ -1068,6 +1072,81 @@
     };
   }
 
+  function getNextProductId() {
+    var maxId = 0;
+    for (var i = 0; i < state.products.length; i++) {
+      var rawId = String(state.products[i].id || "");
+      var m = /^p(\d+)$/i.exec(rawId);
+      if (m) {
+        var n = parseInt(m[1], 10);
+        if (isFinite(n) && n > maxId) {
+          maxId = n;
+        }
+      }
+    }
+    return "p" + (maxId + 1);
+  }
+
+  function addProduct(input) {
+    ensureInitialized();
+    if (!global.VV_Entity || typeof global.VV_Entity.validateNewProduct !== "function") {
+      return { ok: false, error: "Entity logic is not loaded." };
+    }
+
+    var check = global.VV_Entity.validateNewProduct(input, state.products);
+    if (!check.ok || !check.product) {
+      return { ok: false, error: (check && check.message) || "Sahi item details daalein." };
+    }
+
+    var validated = check.product;
+    var itemKey = global.VV_Entity.nameKey(validated.name);
+    for (var i = 0; i < state.products.length; i++) {
+      var existing = state.products[i];
+      if (!existing || typeof existing !== "object") continue;
+      if (global.VV_Entity.nameKey(existing.name) === itemKey) {
+        return { ok: false, error: "Ye item pehle se hai." };
+      }
+      if (Array.isArray(existing.aliases)) {
+        for (var a = 0; a < existing.aliases.length; a++) {
+          if (global.VV_Entity.nameKey(existing.aliases[a]) === itemKey) {
+            return { ok: false, error: "Ye item pehle se hai." };
+          }
+        }
+      }
+    }
+
+    var lowerName = validated.name.toLowerCase();
+    var aliases = [lowerName];
+    if (itemKey && itemKey !== lowerName) {
+      aliases.push(itemKey);
+    }
+
+    var tracked = Boolean(validated.tracked);
+    var stock = tracked && typeof validated.stock === "number" ? validated.stock : 0;
+
+    var record = {
+      id: getNextProductId(),
+      name: validated.name,
+      unit: validated.unit,
+      price: validated.price,
+      stock: stock,
+      tracked: tracked,
+      reorderLevel: 0,
+      aliases: aliases
+    };
+
+    state.products.push(record);
+    if (!persistStateChecked()) {
+      state.products.pop();
+      return { ok: false, error: "Item save nahi ho saka." };
+    }
+
+    return {
+      ok: true,
+      product: deepClone(record)
+    };
+  }
+
   global.VV_Store = {
     init: init,
     resetDemoData: resetDemoData,
@@ -1083,6 +1162,7 @@
     getProofStatus: getProofStatus,
     addCorrection: addCorrection,
     reverseTransaction: reverseTransaction,
-    addCustomer: addCustomer
+    addCustomer: addCustomer,
+    addProduct: addProduct
   };
 })(window);

@@ -668,6 +668,47 @@
               "missing spoken item keeps not tracked message"
             );
           }
+        },
+        {
+          id: "R17",
+          section: "Stock Answer",
+          desc: "stockAnswer for an untracked product (tracked === false)",
+          run: function () {
+            var untracked = frozenFixture(makeProduct({ id: "p9", name: "Agarbatti", unit: "packet", price: 10, stock: 0, reorderLevel: 0, tracked: false }));
+            assertEq(
+              window.VV_Query.stockAnswer(untracked),
+              "Agarbatti ka stock track nahi ho raha.",
+              "untracked product message"
+            );
+            var seedProd = frozenFixture(makeProduct({ id: "p1", name: "Cheeni", unit: "kg", stock: 25, reorderLevel: 5 }));
+            assertEq(
+              window.VV_Query.stockAnswer(seedProd),
+              "Cheeni ka stock 25 kg bacha hai.",
+              "product without tracked field remains tracked"
+            );
+          }
+        },
+        {
+          id: "R18",
+          section: "Stock Overview & Summary",
+          desc: "stockOverview and summaryFor lowStock skip untracked products (tracked === false)",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var prods = frozenFixture([
+              makeProduct({ id: "p1", name: "Cheeni", stock: 25, unit: "kg", reorderLevel: 5 }),
+              makeProduct({ id: "p2", name: "Dal", stock: 4, unit: "kg", reorderLevel: 5, tracked: true }),
+              makeProduct({ id: "p9", name: "Agarbatti", stock: 0, unit: "packet", reorderLevel: 0, tracked: false })
+            ]);
+            var ov = window.VV_Query.stockOverview(prods);
+            assertEq(ov.total, 2, "only 2 tracked products counted");
+            assertEq(ov.rows.length, 2, "untracked product omitted from rows");
+            assertEq(ov.lowStock.join(","), "Dal", "only Dal in overview lowStock");
+            assertEq(ov.text, "2 items tracked hain. Kam stock: Dal.", "overview text skips untracked");
+
+            var sum = window.VV_Query.summaryFor(frozenFixture([]), prods, now, frozenFixture([]));
+            assertEq(sum.lowStock.join(","), "Dal", "summary lowStock skips untracked");
+            assertEq(sum.text, "Aaj abhi koi entry nahi hai. Kam stock: Dal.", "summary text skips untracked");
+          }
         }
       ];
 
