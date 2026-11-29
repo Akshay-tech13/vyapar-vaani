@@ -2,27 +2,41 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Vyapar Vaani</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app-shell">
     <header class="app-header">
-      <h1>Vyapar Vaani</h1>
-      <span id="state-pill" class="state-pill state-idle">Idle</span>
+      <div class="header-brand">
+        <div class="brand-logo" aria-hidden="true">₹</div>
+        <div class="brand-text">
+          <h1>Vyapar Vaani</h1>
+          <div class="brand-subtitle">Voice Credit-Proof Ledger</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="state-pill" class="state-pill state-idle">Idle</span>
+        <button id="owner-profile-btn" type="button" class="owner-profile-btn" aria-haspopup="dialog">Meri Dukaan</button>
+      </div>
     </header>
 
     <main class="app-main">
       <!-- HOME VIEW -->
       <section id="home-view" class="view">
-        <div id="transcript-box" class="transcript-box is-placeholder" aria-live="polite">
-          Tap mic or type below...
+        <div class="transcript-card">
+          <div class="transcript-label">LIVE TRANSCRIPT</div>
+          <div id="transcript-box" class="transcript-box is-placeholder" aria-live="polite">
+            Tap mic or type below...
+          </div>
         </div>
 
         <div class="mic-area">
-          <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">Mic</button>
-          <div class="mic-caption">Tap to speak</div>
+          <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">
+            <span class="mic-icon" aria-hidden="true">🎤</span>
+          </button>
+          <div class="mic-caption">Boliye ya type karein</div>
           <div class="mic-hint">Shor ho to type karein ya Manual entry use karein.</div>
         </div>
 
@@ -293,6 +307,60 @@
         </div>
       </div>
       <button id="proof-sheet-close-btn" type="button" class="btn btn-outline sheet-close-btn">Band karein</button>
+    </div>
+  </div>
+
+  <div id="owner-sheet-backdrop" class="sheet-backdrop" hidden>
+    <div
+      id="owner-sheet"
+      class="sheet-dialog owner-sheet-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="owner-sheet-title"
+      tabindex="-1"
+    >
+      <div class="owner-sheet-header">
+        <h2 id="owner-sheet-title" class="owner-sheet-title">Dukaan Profile</h2>
+        <button id="owner-sheet-close-btn" type="button" class="btn btn-outline btn-sm">Band karein</button>
+      </div>
+
+      <div class="owner-sheet-section">
+        <div class="form-field">
+          <label for="owner-shop-input" class="field-label">Dukaan ka naam</label>
+          <input id="owner-shop-input" type="text" maxlength="40" class="field-control" placeholder="Meri Dukaan" autocomplete="organization" />
+        </div>
+        <div class="form-field">
+          <label for="owner-name-input" class="field-label">Owner ka naam</label>
+          <input id="owner-name-input" type="text" maxlength="40" class="field-control" placeholder="Apna naam (optional)" autocomplete="name" />
+        </div>
+        <div class="form-field">
+          <label for="owner-mobile-input" class="field-label">Mobile number (optional)</label>
+          <input id="owner-mobile-input" type="text" inputmode="numeric" class="field-control" placeholder="10 digit mobile number" autocomplete="tel-national" />
+        </div>
+        <div id="owner-mobile-error" class="banner banner-error" hidden></div>
+        <div id="owner-save-status" class="banner banner-success" hidden></div>
+        <button id="owner-save-btn" type="button" class="btn btn-primary owner-save-btn">Save Profile</button>
+      </div>
+
+      <div class="owner-sheet-section owner-lang-section">
+        <h3 class="owner-section-heading">Aane wali bhashayein</h3>
+        <div class="owner-lang-info">Abhi bolne ki bhasha: Hindi aur Hinglish</div>
+        <div class="lang-chips-grid">
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Bhojpuri</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Marathi</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Telugu</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Tamil</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Bengali</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Gujarati</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Kannada</span><span class="lang-soon">Coming soon</span></button>
+          <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Malayalam</span><span class="lang-soon">Coming soon</span></button>
+        </div>
+      </div>
+
+      <div class="owner-sheet-section owner-trust-section">
+        <div class="owner-trust-text">Data is device par save hota hai.</div>
+        <span class="badge owner-roadmap-badge">Cloud backup: Simulated (roadmap)</span>
+      </div>
     </div>
   </div>
 

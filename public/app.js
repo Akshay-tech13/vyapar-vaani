@@ -42,6 +42,12 @@
   };
 
   var IDLE_PROMPT_MS = 15000;
+  var OWNER_PROFILE_STORAGE_KEY = "vv_owner_profile_v1";
+  var OWNER_PROFILE_DEFAULTS = {
+    shopName: "Meri Dukaan",
+    ownerName: "",
+    mobile: ""
+  };
 
   var els = {};
   var activeTab = "home";
@@ -67,6 +73,8 @@
   var manualRows = [{ productId: "", qty: "", rate: "" }];
   var historyFilter = "all";
   var expandedCustomerIds = {};
+  var ownerSheetLastFocusEl = null;
+  var ownerSaveStatusTimer = null;
 
   function $(id) {
     return document.getElementById(id);
@@ -310,7 +318,7 @@
     var closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "answer-close-btn";
-    closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.setAttribute("aria-label", "Jawab band karein");
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", function () {
       if (isEditMode || isUndoMode) return;
@@ -1688,6 +1696,19 @@
     }
   }
 
+  function getInitials(name) {
+    var clean = String(name == null ? "" : name).trim();
+    if (!clean) return "?";
+    var parts = clean.split(/\s+/);
+    var out = "";
+    for (var i = 0; i < parts.length && out.length < 2; i++) {
+      if (parts[i]) {
+        out += parts[i].charAt(0).toUpperCase();
+      }
+    }
+    return out || "?";
+  }
+
   function renderLedger() {
     if (!els.totalUdhaarValue || !els.customerList) return;
 
@@ -1710,6 +1731,11 @@
         var row = document.createElement("div");
         row.className = "customer-row";
 
+        var avatarEl = document.createElement("span");
+        avatarEl.className = "customer-avatar";
+        avatarEl.setAttribute("aria-hidden", "true");
+        avatarEl.textContent = getInitials(c.name);
+
         var infoEl = document.createElement("div");
         infoEl.className = "customer-info";
 
@@ -1718,10 +1744,16 @@
         nameEl.textContent = c.name;
         infoEl.appendChild(nameEl);
 
+        var statusBadge = document.createElement("span");
+        statusBadge.className = "status-badge status-pending";
+        statusBadge.textContent = "Pending";
+        infoEl.appendChild(statusBadge);
+
         var balEl = document.createElement("div");
         balEl.className = "customer-balance";
         balEl.textContent = formatRupees(c.balance);
 
+        row.appendChild(avatarEl);
         row.appendChild(infoEl);
         row.appendChild(balEl);
         els.customerList.appendChild(row);
@@ -2466,9 +2498,199 @@
       renderLedger();
       renderHistory();
     });
+
+    if (els.ownerProfileBtn) {
+      els.ownerProfileBtn.addEventListener("click", function () {
+        openOwnerSheet(els.ownerProfileBtn);
+      });
+    }
+
+    if (els.ownerSheetCloseBtn) {
+      els.ownerSheetCloseBtn.addEventListener("click", closeOwnerSheet);
+    }
+
+    if (els.ownerSheetBackdrop) {
+      els.ownerSheetBackdrop.addEventListener("click", function (e) {
+        if (e.target === els.ownerSheetBackdrop) {
+          closeOwnerSheet();
+        }
+      });
+    }
+
+    if (els.ownerSaveBtn) {
+      els.ownerSaveBtn.addEventListener("click", handleOwnerProfileSave);
+    }
+
+    if (els.ownerMobileInput) {
+      els.ownerMobileInput.addEventListener("input", function () {
+        setOwnerMobileError("");
+      });
+    }
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && els.ownerSheetBackdrop && !els.ownerSheetBackdrop.hidden) {
+        e.preventDefault();
+        closeOwnerSheet();
+      }
+    });
+  }
+
+  function normalizeOwnerProfile(raw) {
+    var obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    var shop = typeof obj.shopName === "string" ? obj.shopName.trim().slice(0, 40) : "";
+    var owner = typeof obj.ownerName === "string" ? obj.ownerName.trim().slice(0, 40) : "";
+    var mobile = typeof obj.mobile === "string" ? obj.mobile.trim() : "";
+    if (mobile && !/^\d{10}$/.test(mobile)) {
+      mobile = "";
+    }
+    return {
+      shopName: shop || OWNER_PROFILE_DEFAULTS.shopName,
+      ownerName: owner,
+      mobile: mobile
+    };
+  }
+
+  function loadOwnerProfile() {
+    try {
+      var raw = global.localStorage.getItem(OWNER_PROFILE_STORAGE_KEY);
+      if (!raw) {
+        return normalizeOwnerProfile(null);
+      }
+      var parsed = JSON.parse(raw);
+      return normalizeOwnerProfile(parsed);
+    } catch (e) {
+      return normalizeOwnerProfile(null);
+    }
+  }
+
+  function saveOwnerProfileStorage(profile) {
+    try {
+      global.localStorage.setItem(OWNER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function renderOwnerProfileHeader(profile) {
+    if (!els.ownerProfileBtn) return;
+    var p = normalizeOwnerProfile(profile);
+    els.ownerProfileBtn.textContent = p.shopName || OWNER_PROFILE_DEFAULTS.shopName;
+    els.ownerProfileBtn.title = p.shopName || OWNER_PROFILE_DEFAULTS.shopName;
+  }
+
+  function setOwnerMobileError(message) {
+    setInlineError(els.ownerMobileError, message);
+  }
+
+  function clearOwnerSaveStatus() {
+    if (ownerSaveStatusTimer !== null) {
+      clearTimeout(ownerSaveStatusTimer);
+      ownerSaveStatusTimer = null;
+    }
+    if (els.ownerSaveStatus) {
+      els.ownerSaveStatus.hidden = true;
+      els.ownerSaveStatus.textContent = "";
+    }
+  }
+
+  function showOwnerSaveStatus(message) {
+    clearOwnerSaveStatus();
+    if (!els.ownerSaveStatus || !message) return;
+    els.ownerSaveStatus.hidden = false;
+    els.ownerSaveStatus.textContent = message;
+    ownerSaveStatusTimer = setTimeout(function () {
+      ownerSaveStatusTimer = null;
+      if (els.ownerSaveStatus) {
+        els.ownerSaveStatus.hidden = true;
+        els.ownerSaveStatus.textContent = "";
+      }
+    }, 2000);
+  }
+
+  function setMainContentHiddenForSheet(hiddenFlag) {
+    if (els.appShell) {
+      if (hiddenFlag) els.appShell.setAttribute("aria-hidden", "true");
+      else els.appShell.removeAttribute("aria-hidden");
+    }
+    if (els.appMain) {
+      if (hiddenFlag) els.appMain.setAttribute("aria-hidden", "true");
+      else els.appMain.removeAttribute("aria-hidden");
+    }
+  }
+
+  function openOwnerSheet(triggerEl) {
+    if (!els.ownerSheetBackdrop || !els.ownerSheet) return;
+    ownerSheetLastFocusEl = triggerEl || document.activeElement;
+    var profile = loadOwnerProfile();
+    if (els.ownerShopInput) els.ownerShopInput.value = profile.shopName;
+    if (els.ownerNameInput) els.ownerNameInput.value = profile.ownerName;
+    if (els.ownerMobileInput) els.ownerMobileInput.value = profile.mobile;
+    setOwnerMobileError("");
+    clearOwnerSaveStatus();
+    if (els.ownerSaveBtn) els.ownerSaveBtn.disabled = false;
+    setMainContentHiddenForSheet(true);
+    els.ownerSheetBackdrop.hidden = false;
+    els.ownerSheet.focus();
+  }
+
+  function closeOwnerSheet() {
+    if (!els.ownerSheetBackdrop || els.ownerSheetBackdrop.hidden) return;
+    els.ownerSheetBackdrop.hidden = true;
+    setMainContentHiddenForSheet(false);
+    setOwnerMobileError("");
+    clearOwnerSaveStatus();
+    var focusTarget = ownerSheetLastFocusEl || els.ownerProfileBtn;
+    ownerSheetLastFocusEl = null;
+    if (focusTarget && typeof focusTarget.focus === "function" && document.body.contains(focusTarget)) {
+      focusTarget.focus();
+    }
+  }
+
+  function handleOwnerProfileSave() {
+    if (!els.ownerSaveBtn) return;
+    els.ownerSaveBtn.disabled = true;
+    setOwnerMobileError("");
+    clearOwnerSaveStatus();
+
+    var shopRaw = els.ownerShopInput ? els.ownerShopInput.value.trim().slice(0, 40) : "";
+    var ownerRaw = els.ownerNameInput ? els.ownerNameInput.value.trim().slice(0, 40) : "";
+    var mobileRaw = els.ownerMobileInput ? els.ownerMobileInput.value.trim() : "";
+
+    if (mobileRaw !== "" && !/^\d{10}$/.test(mobileRaw)) {
+      setOwnerMobileError("10 digit ka mobile number daalein.");
+      els.ownerSaveBtn.disabled = false;
+      return;
+    }
+
+    var nextProfile = {
+      shopName: shopRaw || OWNER_PROFILE_DEFAULTS.shopName,
+      ownerName: ownerRaw,
+      mobile: mobileRaw
+    };
+
+    saveOwnerProfileStorage(nextProfile);
+    if (els.ownerShopInput) els.ownerShopInput.value = nextProfile.shopName;
+    if (els.ownerNameInput) els.ownerNameInput.value = nextProfile.ownerName;
+    if (els.ownerMobileInput) els.ownerMobileInput.value = nextProfile.mobile;
+    renderOwnerProfileHeader(nextProfile);
+    showOwnerSaveStatus("Profile save ho gaya.");
+    els.ownerSaveBtn.disabled = false;
   }
 
   function cacheDom() {
+    els.appShell = document.querySelector(".app-shell");
+    els.appMain = document.querySelector(".app-main");
+    els.ownerProfileBtn = $("owner-profile-btn");
+    els.ownerSheetBackdrop = $("owner-sheet-backdrop");
+    els.ownerSheet = $("owner-sheet");
+    els.ownerSheetCloseBtn = $("owner-sheet-close-btn");
+    els.ownerShopInput = $("owner-shop-input");
+    els.ownerNameInput = $("owner-name-input");
+    els.ownerMobileInput = $("owner-mobile-input");
+    els.ownerMobileError = $("owner-mobile-error");
+    els.ownerSaveStatus = $("owner-save-status");
+    els.ownerSaveBtn = $("owner-save-btn");
     els.statePill = $("state-pill");
     els.homeView = $("home-view");
     els.ledgerView = $("ledger-view");
@@ -2586,6 +2808,7 @@
     renderLedger();
     renderHistory();
     bindEvents();
+    renderOwnerProfileHeader(loadOwnerProfile());
     updateStatePill(global.VV_Speech.getState());
     setTranscriptDisplay("", false);
   }
