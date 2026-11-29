@@ -99,7 +99,10 @@
           </div>
         </div>
 
-        <div id="feedback-banner" class="banner" hidden></div>
+        <div id="feedback-banner" class="banner" hidden>
+          <span id="feedback-banner-text"></span>
+          <button id="home-verify-btn" type="button" class="btn btn-outline btn-sm banner-action-btn" hidden>Customer verification</button>
+        </div>
         <div id="failure-note" class="failure-note" hidden></div>
 
         <div class="typed-row">
@@ -168,6 +171,8 @@
 
       <!-- LEDGER VIEW -->
       <section id="ledger-view" class="view" hidden>
+        <div id="ledger-banner" class="banner" hidden></div>
+
         <div class="summary-card">
           <div class="summary-label">Total udhaar baaki</div>
           <div id="total-udhaar-value" class="summary-value">₹0</div>
@@ -188,6 +193,17 @@
         </div>
       </section>
 
+      <!-- DISPUTES VIEW -->
+      <section id="disputes-view" class="view" hidden>
+        <div class="ledger-section">
+          <h2>Disputes</h2>
+          <div id="disputes-list" class="card-list"></div>
+        </div>
+      </section>
+
+      <!-- EVIDENCE VIEW -->
+      <section id="evidence-view" class="view" hidden></section>
+
       <footer class="app-footer">
         Not legal proof. Helps resolve payment disputes faster with a shared, timestamped record.
       </footer>
@@ -196,7 +212,42 @@
     <nav class="tab-bar" aria-label="Primary navigation">
       <button id="tab-home" type="button" class="tab-btn is-active">Home</button>
       <button id="tab-ledger" type="button" class="tab-btn">Ledger</button>
+      <button id="tab-disputes" type="button" class="tab-btn">Disputes</button>
     </nav>
+  </div>
+
+  <div id="proof-sheet-backdrop" class="sheet-backdrop" hidden>
+    <div
+      id="proof-sheet"
+      class="sheet-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="proof-sheet-title"
+      tabindex="-1"
+    >
+      <div id="proof-sheet-title" class="sheet-label">Simulated customer verification</div>
+      <div id="proof-sheet-message" class="sheet-message"></div>
+      <div class="qr-placeholder">Real product: customer scans to verify</div>
+      <div id="proof-sheet-error" class="banner banner-error" hidden></div>
+      <div id="proof-sheet-actions" class="sheet-actions"></div>
+      <div id="proof-sheet-dispute-step" class="sheet-dispute-step" hidden>
+        <div class="form-field">
+          <label for="proof-dispute-note" class="field-label">Dispute note</label>
+          <input
+            id="proof-dispute-note"
+            type="text"
+            maxlength="200"
+            class="field-control"
+            placeholder="Customer kya kehta hai? (optional)"
+          />
+        </div>
+        <div class="sheet-actions">
+          <button id="proof-dispute-submit-btn" type="button" class="btn btn-outline-danger">Dispute bhejein</button>
+          <button id="proof-dispute-back-btn" type="button" class="btn btn-outline">Wapas</button>
+        </div>
+      </div>
+      <button id="proof-sheet-close-btn" type="button" class="btn btn-outline sheet-close-btn">Band karein</button>
+    </div>
   </div>
 
   <script src="parser.js"></script>
@@ -205,6 +256,7 @@
   <script src="proof-logic.js"></script>
   <script src="store.js"></script>
   <script src="edit-logic.js"></script>
+  <script src="proof-ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

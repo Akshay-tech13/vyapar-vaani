@@ -146,17 +146,25 @@
     return typeof parsed.totalAmount === "number" && parsed.totalAmount > 0;
   }
 
-  function setStatusBanner(kind, message) {
+  function setStatusBanner(kind, message, udhaarTxId) {
     if (!els.feedbackBanner) return;
+    var textTarget = els.feedbackBannerText || els.feedbackBanner;
     if (!message) {
       els.feedbackBanner.hidden = true;
-      els.feedbackBanner.textContent = "";
+      textTarget.textContent = "";
       els.feedbackBanner.className = "banner";
+      if (global.VV_ProofUI) {
+        global.VV_ProofUI.syncHomeVerifyButton(null);
+      }
       return;
     }
     els.feedbackBanner.hidden = false;
     els.feedbackBanner.className = "banner banner-" + kind;
-    els.feedbackBanner.textContent = message;
+    textTarget.textContent = message;
+    if (global.VV_ProofUI) {
+      var nextTxId = kind === "success" ? (udhaarTxId !== undefined ? udhaarTxId : null) : null;
+      global.VV_ProofUI.syncHomeVerifyButton(nextTxId);
+    }
   }
 
   function setFailureNote(count) {
@@ -790,7 +798,8 @@
         if (Array.isArray(result.warnings) && result.warnings.length > 0) {
           msg += " (" + result.warnings.join(", ") + ")";
         }
-        setStatusBanner("success", msg);
+        var editUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
+        setStatusBanner("success", msg, editUdhaarId);
         renderLedger();
         global.VV_Speech.speak(result.message, { autoRelisten: false });
       } else {
@@ -940,7 +949,8 @@
           msg += " (" + res.warnings.join(", ") + ")";
         }
         closeManualForm();
-        setStatusBanner("success", msg);
+        var manualUdhaarId = res.transaction && res.transaction.type === "udhaar" ? res.transaction.id : null;
+        setStatusBanner("success", msg, manualUdhaarId);
         renderLedger();
         global.VV_Speech.speak(res.message, { autoRelisten: false });
       } else {
@@ -1023,6 +1033,12 @@
     }
 
     var transactions = global.VV_Store.getTransactions();
+    if (global.VV_ProofUI) {
+      global.VV_ProofUI.renderRecentRows(els.recentList, transactions, customerNameMap);
+      global.VV_ProofUI.renderDisputes();
+      global.VV_ProofUI.syncHomeVerifyButton();
+      return;
+    }
     els.recentList.innerHTML = "";
 
     if (transactions.length === 0) {
@@ -1069,14 +1085,34 @@
   }
 
   function switchTab(tabName) {
-    activeTab = tabName === "ledger" ? "ledger" : "home";
+    if (tabName === "ledger" || tabName === "disputes") {
+      activeTab = tabName;
+    } else {
+      activeTab = "home";
+    }
     var isHome = activeTab === "home";
+    var isLedger = activeTab === "ledger";
+    var isDisputes = activeTab === "disputes";
+
+    if (global.VV_ProofUI) {
+      global.VV_ProofUI.hideEvidence();
+      global.VV_ProofUI.clearLedgerBanner();
+    }
+
     els.homeView.hidden = !isHome;
-    els.ledgerView.hidden = isHome;
+    els.ledgerView.hidden = !isLedger;
+    if (els.disputesView) els.disputesView.hidden = !isDisputes;
+
     els.tabHome.classList.toggle("is-active", isHome);
-    els.tabLedger.classList.toggle("is-active", !isHome);
-    if (!isHome) {
+    els.tabLedger.classList.toggle("is-active", isLedger);
+    if (els.tabDisputes) els.tabDisputes.classList.toggle("is-active", isDisputes);
+
+    if (isHome && global.VV_ProofUI) {
+      global.VV_ProofUI.syncHomeVerifyButton();
+    } else if (isLedger) {
       renderLedger();
+    } else if (isDisputes && global.VV_ProofUI) {
+      global.VV_ProofUI.renderDisputes();
     }
   }
 
@@ -1178,7 +1214,8 @@
           if (Array.isArray(result.warnings) && result.warnings.length > 0) {
             msg += " (" + result.warnings.join(", ") + ")";
           }
-          setStatusBanner("success", msg);
+          var confirmUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
+          setStatusBanner("success", msg, confirmUdhaarId);
           renderLedger();
           global.VV_Speech.speak(result.message, { autoRelisten: false });
         } else {
@@ -1238,6 +1275,12 @@
     els.tabLedger.addEventListener("click", function () {
       switchTab("ledger");
     });
+
+    if (els.tabDisputes) {
+      els.tabDisputes.addEventListener("click", function () {
+        switchTab("disputes");
+      });
+    }
 
     els.micBtn.addEventListener("click", function () {
       if (isEditMode) return;
@@ -1406,6 +1449,9 @@
       hideConfirmCard();
       closeManualForm();
       setStatusBanner("", "");
+      if (global.VV_ProofUI) {
+        global.VV_ProofUI.resetUi();
+      }
       setFailureNote(0);
       setTranscriptDisplay("", false);
       renderLedger();
@@ -1416,6 +1462,10 @@
     els.statePill = $("state-pill");
     els.homeView = $("home-view");
     els.ledgerView = $("ledger-view");
+    els.disputesView = $("disputes-view");
+    els.evidenceView = $("evidence-view");
+    els.ledgerBanner = $("ledger-banner");
+    els.disputesList = $("disputes-list");
     els.transcriptBox = $("transcript-box");
     els.micBtn = $("mic-btn");
     els.questionBanner = $("question-banner");
@@ -1448,6 +1498,8 @@
     els.editSaveBtn = $("edit-save-btn");
     els.editCancelBtn = $("edit-cancel-btn");
     els.feedbackBanner = $("feedback-banner");
+    els.feedbackBannerText = $("feedback-banner-text");
+    els.homeVerifyBtn = $("home-verify-btn");
     els.failureNote = $("failure-note");
     els.typedInput = $("typed-input");
     els.sendBtn = $("send-btn");
@@ -1470,11 +1522,32 @@
     els.resetDemoBtn = $("reset-demo-btn");
     els.tabHome = $("tab-home");
     els.tabLedger = $("tab-ledger");
+    els.tabDisputes = $("tab-disputes");
+    els.proofSheetBackdrop = $("proof-sheet-backdrop");
+    els.proofSheet = $("proof-sheet");
+    els.proofSheetMessage = $("proof-sheet-message");
+    els.proofSheetError = $("proof-sheet-error");
+    els.proofSheetActions = $("proof-sheet-actions");
+    els.proofSheetDisputeStep = $("proof-sheet-dispute-step");
+    els.proofDisputeNote = $("proof-dispute-note");
+    els.proofDisputeSubmitBtn = $("proof-dispute-submit-btn");
+    els.proofDisputeBackBtn = $("proof-dispute-back-btn");
+    els.proofSheetCloseBtn = $("proof-sheet-close-btn");
   }
 
   function init() {
     cacheDom();
     global.VV_Store.init();
+    if (global.VV_ProofUI) {
+      global.VV_ProofUI.init({
+        els: els,
+        getActiveTab: function () { return activeTab; },
+        switchTab: switchTab,
+        renderLedger: renderLedger,
+        setStatusBanner: setStatusBanner,
+        formatTxTime: formatTxTime
+      });
+    }
     initSpeech();
     renderQuickCommands();
     renderLedger();
