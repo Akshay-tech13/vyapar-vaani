@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Split Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Split Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="proof-logic.js"></script>
+  <script src="split-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      function makeBaseParsed() {
+        return {
+          intent: "udhaar",
+          customer: {
+            matched: { id: "c3", name: "Suresh Gupta" },
+            candidates: [{ id: "c3", name: "Suresh Gupta" }],
+            spokenName: "Suresh"
+          },
+          items: [
+            { productId: "p2", name: "Tel", qty: 1, unit: "litre", rate: 250, amount: 250 }
+          ],
+          itemsTotal: 250,
+          totalAmount: 200,
+          cashAmount: 0,
+          creditAmount: 200,
+          needs: ["amount"],
+          question: "Items ka total ₹250 hai, aapne ₹200 bola. Sahi total kaunsa hai?"
+        };
+      }
+
+      var TESTS = [
+        {
+          id: "S1",
+          section: "Basic Split",
+          desc: "Main case: items 250, spoken 200 -> cash 50, credit 200, exact sentences",
+          run: function () {
+            var parsed = deepFreeze(makeBaseParsed());
+            var res = window.VV_Split.suggestSplit(parsed);
+            assert(res !== null, "expected suggestion object");
+            assertEq(res.itemsTotal, 250, "itemsTotal");
+            assertEq(res.cashAmount, 50, "cashAmount");
+            assertEq(res.creditAmount, 200, "creditAmount");
+            assertEq(res.itemsText, "1 litre Tel", "itemsText");
+            assertEq(
+              res.splitSentence,
+              "Suresh Gupta ko 1 litre Tel diye, 250 ka maal, 50 nakad, 200 udhaar",
+              "splitSentence"
+            );
+            assertEq(
+              res.fullSentence,
+              "Suresh Gupta ko 1 litre Tel diye, 250 rupaye udhaar",
+              "fullSentence"
+            );
+          }
+        },
+        {
+          id: "S2",
+          section: "Multi-Item",
+          desc: "Two items (100 + 250 = 350), spoken 300 -> cash 50",
+          run: function () {
+            var p = makeBaseParsed();
+            p.items = [
+              { productId: "p1", name: "Cheeni", qty: 2, unit: "kg", rate: 50, amount: 100 },
+              { productId: "p2", name: "Tel", qty: 1, unit: "litre", rate: 250, amount: 250 }
+            ];
+            p.itemsTotal = 350;
+            p.totalAmount = 300;
+            p.creditAmount = 300;
+            var res = window.VV_Split.suggestSplit(deepFreeze(p));
+            assert(res !== null, "expected suggestion object");
+            assertEq(res.itemsTotal, 350, "itemsTotal");
+            assertEq(res.cashAmount, 50, "cashAmount");
+            assertEq(res.creditAmount, 300, "creditAmount");
+            assertEq(res.itemsText, "2 kg Cheeni aur 1 litre Tel", "itemsText");
+            assertEq(
+              res.splitSentence,
+              "Suresh Gupta ko 2 kg Cheeni aur 1 litre Tel diye, 350 ka maal, 50 nakad, 300 udhaar",
+              "splitSentence"
+            );
+            assertEq(
+              res.fullSentence,
+              "Suresh Gupta ko 2 kg Cheeni aur 1 litre Tel diye, 350 rupaye udhaar",
+              "fullSentence"
+            );
+          }
+        },
+        {
+          id: "S3",
+          section: "Guards",
+          desc: "Spoken equals items total -> null",
+          run: function () {
+            var p = makeBaseParsed();
+            p.totalAmount = 250;
+            p.creditAmount = 250;
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p)), null, "equal total");
+          }
+        },
+        {
+          id: "S4",
+          section: "Guards",
+          desc: "Spoken larger than items total -> null",
+          run: function () {
+            var p = makeBaseParsed();
+            p.totalAmount = 300;
+            p.creditAmount = 300;
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p)), null, "larger total");
+          }
+        },
+        {
+          id: "S5",
+          section: "Guards",
+          desc: "Untracked item (no productId or rate 0) -> null",
+          run: function () {
+            var p1 = makeBaseParsed();
+            p1.items = [{ productId: "", name: "Sabzi", qty: 1, unit: "kg", rate: 50, amount: 50 }];
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p1)), null, "missing productId");
+
+            var p2 = makeBaseParsed();
+            p2.items = [{ productId: "p9", name: "Sabzi", qty: 1, unit: "kg", rate: 0, amount: 0 }];
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p2)), null, "rate 0");
+          }
+        },
+        {
+          id: "S6",
+          section: "Guards",
+          desc: "Explicit cash present -> null",
+          run: function () {
+            var p1 = makeBaseParsed();
+            p1.cashAmount = 50;
+            p1.creditAmount = 200;
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p1)), null, "cashAmount > 0");
+
+            var p2 = makeBaseParsed();
+            p2.cashAmount = 0;
+            p2.creditAmount = 150;
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p2)), null, "credit != totalAmount");
+          }
+        },
+        {
+          id: "S7",
+          section: "Guards",
+          desc: "Payment and cash_sale intents -> null",
+          run: function () {
+            var p1 = makeBaseParsed();
+            p1.intent = "payment";
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p1)), null, "payment");
+
+            var p2 = makeBaseParsed();
+            p2.intent = "cash_sale";
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p2)), null, "cash_sale");
+          }
+        },
+        {
+          id: "S8",
+          section: "Guards",
+          desc: "No customer or ambiguous customer -> null",
+          run: function () {
+            var p1 = makeBaseParsed();
+            p1.customer = { matched: null, candidates: [], spokenName: "" };
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p1)), null, "no customer");
+
+            var p2 = makeBaseParsed();
+            p2.customer = {
+              matched: null,
+              candidates: [
+                { id: "c1", name: "Ramesh Sharma" },
+                { id: "c2", name: "Ramesh Verma" }
+              ],
+              spokenName: "Ramesh"
+            };
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p2)), null, "ambiguous customer");
+          }
+        },
+        {
+          id: "S9",
+          section: "Guards",
+          desc: "needs not exactly ['amount'] -> null",
+          run: function () {
+            var p1 = makeBaseParsed();
+            p1.needs = [];
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p1)), null, "empty needs");
+
+            var p2 = makeBaseParsed();
+            p2.needs = ["customer"];
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p2)), null, "needs customer");
+
+            var p3 = makeBaseParsed();
+            p3.needs = ["amount", "rate"];
+            assertEq(window.VV_Split.suggestSplit(deepFreeze(p3)), null, "multiple needs");
+          }
+        },
+        {
+          id: "S10",
+          section: "Decimals",
+          desc: "99.99 vs 49.99 -> cash 50, no float noise",
+          run: function () {
+            var p = makeBaseParsed();
+            p.items = [{ productId: "p2", name: "Tel", qty: 1, unit: "litre", rate: 99.99, amount: 99.99 }];
+            p.itemsTotal = 99.99;
+            p.totalAmount = 49.99;
+            p.creditAmount = 49.99;
+            var res = window.VV_Split.suggestSplit(deepFreeze(p));
+            assert(res !== null, "expected suggestion object");
+            assertEq(res.itemsTotal, 99.99, "itemsTotal");
+            assertEq(res.cashAmount, 50, "cashAmount");
+            assertEq(res.creditAmount, 49.99, "creditAmount");
+            assert(res.splitSentence.indexOf("₹") === -1, "no rupee symbol in splitSentence");
+            assert(res.splitSentence.indexOf(",") !== -1 && res.splitSentence.indexOf("99.99") !== -1, "99.99 formatted");
+            assertEq(
+              res.splitSentence,
+              "Suresh Gupta ko 1 litre Tel diye, 99.99 ka maal, 50 nakad, 49.99 udhaar",
+              "decimal splitSentence"
+            );
+            assertEq(
+              res.fullSentence,
+              "Suresh Gupta ko 1 litre Tel diye, 99.99 rupaye udhaar",
+              "decimal fullSentence"
+            );
+          }
+        },
+        {
+          id: "S11",
+          section: "Purity",
+          desc: "Frozen input is not mutated",
+          run: function () {
+            var p = deepFreeze(makeBaseParsed());
+            var before = JSON.stringify(p);
+            var res = window.VV_Split.suggestSplit(p);
+            assert(res !== null, "expected suggestion");
+            assertEq(JSON.stringify(p), before, "input untouched");
+          }
+        },
+        {
+          id: "S12",
+          section: "Dynamic Names",
+          desc: "Sentences contain only names and numbers from input",
+          run: function () {
+            var p = {
+              intent: "udhaar",
+              customer: {
+                matched: { id: "c99", name: "Meera Devi" },
+                candidates: [{ id: "c99", name: "Meera Devi" }],
+                spokenName: "Meera"
+              },
+              items: [
+                { productId: "p99", name: "Ghee", qty: 2, unit: "dibba", rate: 600, amount: 1200 }
+              ],
+              itemsTotal: 1200,
+              totalAmount: 500,
+              cashAmount: 0,
+              creditAmount: 500,
+              needs: ["amount"],
+              question: "Items ka total ₹1200 hai, aapne ₹500 bola. Sahi total kaunsa hai?"
+            };
+            var res = window.VV_Split.suggestSplit(deepFreeze(p));
+            assert(res !== null, "expected suggestion");
+            assert(res.splitSentence.indexOf("Meera Devi") !== -1, "uses input customer name");
+            assert(res.splitSentence.indexOf("Ghee") !== -1, "uses input product name");
+            assert(res.splitSentence.indexOf("Suresh") === -1, "no hardcoded Suresh");
+            assert(res.splitSentence.indexOf("Tel") === -1, "no hardcoded Tel");
+            assert(res.splitSentence.indexOf("1,200") === -1, "no commas in numbers");
+            assertEq(
+              res.splitSentence,
+              "Meera Devi ko 2 dibba Ghee diye, 1200 ka maal, 700 nakad, 500 udhaar",
+              "dynamic splitSentence"
+            );
+            assertEq(
+              res.fullSentence,
+              "Meera Devi ko 2 dibba Ghee diye, 1200 rupaye udhaar",
+              "dynamic fullSentence"
+            );
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

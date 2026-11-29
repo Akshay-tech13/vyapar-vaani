@@ -673,10 +673,10 @@
     return fullName + " " + src;
   }
 
-  function addHelperButton(label, sentenceToSend) {
+  function addHelperButton(label, sentenceToSend, extraClass) {
     var btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "helper-btn";
+    btn.className = extraClass ? "helper-btn " + extraClass : "helper-btn";
     btn.textContent = label;
     btn.addEventListener("click", function () {
       if (isEditMode || isUndoMode) return;
@@ -687,6 +687,57 @@
       global.VV_Speech.handleTypedInput(sentenceToSend);
     });
     els.questionHelpers.appendChild(btn);
+  }
+
+  function appendSplitSummaryLine(container, labelText, valueText, extraClass) {
+    var row = document.createElement("div");
+    row.className = extraClass ? "split-helper-line " + extraClass : "split-helper-line";
+    var lbl = document.createElement("span");
+    lbl.className = "split-helper-label";
+    lbl.textContent = labelText;
+    var val = document.createElement("span");
+    val.className = "split-helper-val";
+    val.textContent = valueText;
+    row.appendChild(lbl);
+    row.appendChild(val);
+    container.appendChild(row);
+  }
+
+  function renderSplitHelper(parsed, splitSuggestion) {
+    var summary = document.createElement("div");
+    summary.className = "split-helper-summary";
+
+    var items = Array.isArray(parsed && parsed.items) ? parsed.items : [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var itemDesc = [formatNumber(it.qty), String(it.unit || "").trim(), String(it.name || "").trim()]
+        .filter(Boolean)
+        .join(" ");
+      var itemAmt =
+        typeof it.amount === "number" && isFinite(it.amount)
+          ? it.amount
+          : round2(it.qty * it.rate);
+      appendSplitSummaryLine(summary, itemDesc + " ", formatRupees(itemAmt), "split-helper-item");
+    }
+
+    appendSplitSummaryLine(summary, "Total ", formatRupees(splitSuggestion.itemsTotal), "split-helper-total");
+    appendSplitSummaryLine(summary, "Cash (auto) ", formatRupees(splitSuggestion.cashAmount));
+    appendSplitSummaryLine(summary, "Udhaar ", formatRupees(splitSuggestion.creditAmount));
+
+    var caption = document.createElement("div");
+    caption.className = "split-helper-caption";
+    caption.textContent = "Rate store ka hai. Sahi lage to chunein.";
+    summary.appendChild(caption);
+
+    els.questionHelpers.appendChild(summary);
+
+    var primaryLabel =
+      "Cash " + formatRupees(splitSuggestion.cashAmount) +
+      " + Udhaar " + formatRupees(splitSuggestion.creditAmount);
+    var secondaryLabel = "Pura " + formatRupees(splitSuggestion.itemsTotal) + " udhaar";
+
+    addHelperButton(primaryLabel, splitSuggestion.splitSentence, "helper-btn-primary");
+    addHelperButton(secondaryLabel, splitSuggestion.fullSentence);
   }
 
   function showQuestionBanner(questionText, parsed) {
@@ -723,6 +774,11 @@
       var amt = formatNumber(parsed ? parsed.totalAmount : 0);
       addHelperButton("Udhaar", (custName + " ko " + amt + " rupaye udhaar").trim());
       addHelperButton("Payment", (custName + " ne " + amt + " rupaye diye").trim());
+    } else if (global.VV_Split && typeof global.VV_Split.suggestSplit === "function") {
+      var splitSuggestion = global.VV_Split.suggestSplit(parsed);
+      if (splitSuggestion) {
+        renderSplitHelper(parsed, splitSuggestion);
+      }
     }
 
     els.questionBanner.hidden = false;
