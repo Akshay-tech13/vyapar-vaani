@@ -75,6 +75,9 @@
   var expandedCustomerIds = {};
   var ownerSheetLastFocusEl = null;
   var ownerSaveStatusTimer = null;
+  var sessionDukaanId = "";
+  var listeningTimerId = null;
+  var listeningSeconds = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -1709,6 +1712,70 @@
     return out || "?";
   }
 
+  function getAvatarColorClass(name) {
+    var clean = String(name == null ? "" : name).trim().toLowerCase();
+    var hash = 5381;
+    for (var i = 0; i < clean.length; i++) {
+      hash = ((hash << 5) - hash) + clean.charCodeAt(i);
+      hash = hash & 0x7fffffff;
+    }
+    return "avatar-color-" + (Math.abs(hash) % 8);
+  }
+
+  function createEmptyStateSvg(kind) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("width", "56");
+    svg.setAttribute("height", "56");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "empty-state-illustration");
+
+    var book = document.createElementNS(ns, "rect");
+    book.setAttribute("x", "12");
+    book.setAttribute("y", "10");
+    book.setAttribute("width", "40");
+    book.setAttribute("height", "44");
+    book.setAttribute("rx", "6");
+    book.setAttribute("stroke", "currentColor");
+    book.setAttribute("stroke-width", "2.5");
+    svg.appendChild(book);
+
+    var spine = document.createElementNS(ns, "line");
+    spine.setAttribute("x1", "20");
+    spine.setAttribute("y1", "10");
+    spine.setAttribute("x2", "20");
+    spine.setAttribute("y2", "54");
+    spine.setAttribute("stroke", "currentColor");
+    spine.setAttribute("stroke-width", "2");
+    svg.appendChild(spine);
+
+    var mark = document.createElementNS(ns, "path");
+    if (kind === "ledger") {
+      mark.setAttribute("d", "M28 33l5 5 11-12");
+    } else {
+      mark.setAttribute("d", "M28 26h14M28 33h14M28 40h9");
+    }
+    mark.setAttribute("stroke", "currentColor");
+    mark.setAttribute("stroke-width", "2.5");
+    mark.setAttribute("stroke-linecap", "round");
+    mark.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(mark);
+    return svg;
+  }
+
+  function createEmptyStateBox(text, svgKind) {
+    var empty = document.createElement("div");
+    empty.className = "empty-note empty-state";
+    empty.appendChild(createEmptyStateSvg(svgKind));
+    var label = document.createElement("div");
+    label.className = "empty-state-text";
+    label.textContent = text;
+    empty.appendChild(label);
+    return empty;
+  }
+
   function renderLedger() {
     if (!els.totalUdhaarValue || !els.customerList) return;
 
@@ -1721,10 +1788,7 @@
     els.customerList.innerHTML = "";
 
     if (debt.rows.length === 0) {
-      var empty = document.createElement("div");
-      empty.className = "empty-note";
-      empty.textContent = "Abhi kisi ka udhaar baaki nahi hai.";
-      els.customerList.appendChild(empty);
+      els.customerList.appendChild(createEmptyStateBox("Abhi kisi ka udhaar baaki nahi hai.", "ledger"));
     } else {
       for (var i = 0; i < debt.rows.length; i++) {
         var c = debt.rows[i];
@@ -1732,7 +1796,7 @@
         row.className = "customer-row";
 
         var avatarEl = document.createElement("span");
-        avatarEl.className = "customer-avatar";
+        avatarEl.className = "customer-avatar " + getAvatarColorClass(c.name);
         avatarEl.setAttribute("aria-hidden", "true");
         avatarEl.textContent = getInitials(c.name);
 
@@ -1926,6 +1990,11 @@
         var titleWrap = document.createElement("div");
         titleWrap.className = "history-card-title";
 
+        var avatarEl = document.createElement("span");
+        avatarEl.className = "customer-avatar " + getAvatarColorClass(row.name);
+        avatarEl.setAttribute("aria-hidden", "true");
+        avatarEl.textContent = getInitials(row.name);
+
         var nameEl = document.createElement("span");
         nameEl.className = "customer-name";
         nameEl.textContent = row.name;
@@ -1943,12 +2012,14 @@
         statusBadge.className = "status-badge " + badgeCls;
         statusBadge.textContent = badgeLabel;
 
+        titleWrap.appendChild(avatarEl);
         titleWrap.appendChild(nameEl);
         titleWrap.appendChild(statusBadge);
 
         var chevronEl = document.createElement("span");
         chevronEl.className = "history-card-chevron";
-        chevronEl.textContent = isExpanded ? "▾" : "▸";
+        chevronEl.setAttribute("aria-hidden", "true");
+        chevronEl.textContent = "▸";
 
         topRow.appendChild(titleWrap);
         topRow.appendChild(chevronEl);
@@ -1959,13 +2030,22 @@
           row.status === "advance"
             ? "Advance " + formatRupees(Math.abs(row.balance))
             : "Baaki " + formatRupees(row.balance);
-        statsEl.textContent =
-          "Udhaar " +
-          formatRupees(row.udhaarTotal) +
-          " · Payment " +
-          formatRupees(row.paymentsTotal) +
-          " · " +
-          balPart;
+
+        var udhaarStat = document.createElement("span");
+        udhaarStat.className = "history-stat history-stat-udhaar";
+        udhaarStat.textContent = "Udhaar " + formatRupees(row.udhaarTotal);
+
+        var paymentStat = document.createElement("span");
+        paymentStat.className = "history-stat history-stat-payment";
+        paymentStat.textContent = "Payment " + formatRupees(row.paymentsTotal);
+
+        var baakiStat = document.createElement("span");
+        baakiStat.className = "history-stat history-stat-baaki" + (row.balance > 0 ? " is-pending" : "");
+        baakiStat.textContent = balPart;
+
+        statsEl.appendChild(udhaarStat);
+        statsEl.appendChild(paymentStat);
+        statsEl.appendChild(baakiStat);
 
         headerBtn.appendChild(topRow);
         headerBtn.appendChild(statsEl);
@@ -1997,10 +2077,7 @@
     if (renderedCards === 0) {
       var emptyCard = document.createElement("div");
       emptyCard.className = "card-list";
-      var emptyNote = document.createElement("div");
-      emptyNote.className = "empty-note";
-      emptyNote.textContent = "Abhi koi entry nahi hai.";
-      emptyCard.appendChild(emptyNote);
+      emptyCard.appendChild(createEmptyStateBox("Abhi koi entry nahi hai.", "history"));
       els.historyList.appendChild(emptyCard);
     }
   }
@@ -2465,9 +2542,9 @@
       });
     }
 
-    els.resetDemoBtn.addEventListener("click", function () {
+    function performDemoReset() {
       if (!global.confirm("Reset demo data? All saved transactions and added customers will be cleared.")) {
-        return;
+        return false;
       }
       if (isEditMode) {
         exitEditMode();
@@ -2497,7 +2574,18 @@
       expandedCustomerIds = {};
       renderLedger();
       renderHistory();
-    });
+      return true;
+    }
+
+    els.resetDemoBtn.addEventListener("click", performDemoReset);
+
+    if (els.ownerResetDemoBtn) {
+      els.ownerResetDemoBtn.addEventListener("click", function () {
+        if (performDemoReset()) {
+          closeOwnerSheet();
+        }
+      });
+    }
 
     if (els.ownerProfileBtn) {
       els.ownerProfileBtn.addEventListener("click", function () {
@@ -2535,6 +2623,13 @@
     });
   }
 
+  function generateDukaanId() {
+    if (!sessionDukaanId) {
+      sessionDukaanId = "VV-" + String(Math.floor(1000 + Math.random() * 9000));
+    }
+    return sessionDukaanId;
+  }
+
   function normalizeOwnerProfile(raw) {
     var obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
     var shop = typeof obj.shopName === "string" ? obj.shopName.trim().slice(0, 40) : "";
@@ -2543,10 +2638,18 @@
     if (mobile && !/^\d{10}$/.test(mobile)) {
       mobile = "";
     }
+    var dukaanId = typeof obj.dukaanId === "string" && /^VV-\d{4}$/.test(obj.dukaanId)
+      ? obj.dukaanId
+      : generateDukaanId();
+    var saved = typeof obj.saved === "boolean"
+      ? obj.saved
+      : Boolean(shop || owner || mobile);
     return {
       shopName: shop || OWNER_PROFILE_DEFAULTS.shopName,
       ownerName: owner,
-      mobile: mobile
+      mobile: mobile,
+      dukaanId: dukaanId,
+      saved: saved
     };
   }
 
@@ -2554,12 +2657,22 @@
     try {
       var raw = global.localStorage.getItem(OWNER_PROFILE_STORAGE_KEY);
       if (!raw) {
-        return normalizeOwnerProfile(null);
+        var fresh = normalizeOwnerProfile({ dukaanId: generateDukaanId(), saved: false });
+        saveOwnerProfileStorage(fresh);
+        return fresh;
       }
       var parsed = JSON.parse(raw);
-      return normalizeOwnerProfile(parsed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return normalizeOwnerProfile({ dukaanId: generateDukaanId(), saved: false });
+      }
+      var hadValidId = typeof parsed.dukaanId === "string" && /^VV-\d{4}$/.test(parsed.dukaanId);
+      var norm = normalizeOwnerProfile(parsed);
+      if (!hadValidId) {
+        saveOwnerProfileStorage(norm);
+      }
+      return norm;
     } catch (e) {
-      return normalizeOwnerProfile(null);
+      return normalizeOwnerProfile({ dukaanId: generateDukaanId(), saved: false });
     }
   }
 
@@ -2572,11 +2685,48 @@
     }
   }
 
+  function renderOwnerSheetHero(profile) {
+    var p = normalizeOwnerProfile(profile);
+    var avatarInitials = p.ownerName
+      ? getInitials(p.ownerName)
+      : (p.saved && p.shopName ? getInitials(p.shopName) : "+");
+    if (els.ownerSheetAvatar) {
+      els.ownerSheetAvatar.textContent = avatarInitials;
+    }
+    if (els.ownerSheetShopDisplay) {
+      els.ownerSheetShopDisplay.textContent = p.shopName || OWNER_PROFILE_DEFAULTS.shopName;
+    }
+    if (els.ownerSheetOwnerDisplay) {
+      els.ownerSheetOwnerDisplay.textContent = p.ownerName || "";
+    }
+    if (els.ownerSheetDukaanId) {
+      els.ownerSheetDukaanId.textContent = "Dukaan ID: " + p.dukaanId;
+    }
+  }
+
   function renderOwnerProfileHeader(profile) {
     if (!els.ownerProfileBtn) return;
     var p = normalizeOwnerProfile(profile);
-    els.ownerProfileBtn.textContent = p.shopName || OWNER_PROFILE_DEFAULTS.shopName;
-    els.ownerProfileBtn.title = p.shopName || OWNER_PROFILE_DEFAULTS.shopName;
+    var avatarEl = els.ownerProfileBtn.querySelector(".owner-chip-avatar");
+    var labelEl = els.ownerProfileBtn.querySelector(".owner-chip-label");
+    var dotEl = els.ownerProfileBtn.querySelector(".owner-chip-dot");
+
+    var initials = p.ownerName
+      ? getInitials(p.ownerName)
+      : (p.saved && p.shopName ? getInitials(p.shopName) : "+");
+    var labelText = p.saved ? (p.shopName || OWNER_PROFILE_DEFAULTS.shopName) : "Profile banayein";
+
+    if (avatarEl && labelEl) {
+      avatarEl.textContent = initials;
+      labelEl.textContent = labelText;
+      if (dotEl) {
+        dotEl.hidden = Boolean(p.saved);
+      }
+    } else {
+      els.ownerProfileBtn.textContent = labelText;
+    }
+    els.ownerProfileBtn.title = labelText;
+    renderOwnerSheetHero(p);
   }
 
   function setOwnerMobileError(message) {
@@ -2626,6 +2776,7 @@
     if (els.ownerShopInput) els.ownerShopInput.value = profile.shopName;
     if (els.ownerNameInput) els.ownerNameInput.value = profile.ownerName;
     if (els.ownerMobileInput) els.ownerMobileInput.value = profile.mobile;
+    renderOwnerSheetHero(profile);
     setOwnerMobileError("");
     clearOwnerSaveStatus();
     if (els.ownerSaveBtn) els.ownerSaveBtn.disabled = false;
@@ -2663,10 +2814,13 @@
       return;
     }
 
+    var currentProfile = loadOwnerProfile();
     var nextProfile = {
       shopName: shopRaw || OWNER_PROFILE_DEFAULTS.shopName,
       ownerName: ownerRaw,
-      mobile: mobileRaw
+      mobile: mobileRaw,
+      dukaanId: currentProfile.dukaanId || generateDukaanId(),
+      saved: true
     };
 
     saveOwnerProfileStorage(nextProfile);
@@ -2691,6 +2845,14 @@
     els.ownerMobileError = $("owner-mobile-error");
     els.ownerSaveStatus = $("owner-save-status");
     els.ownerSaveBtn = $("owner-save-btn");
+    els.ownerSheetAvatar = $("owner-sheet-avatar");
+    els.ownerSheetShopDisplay = $("owner-sheet-shop-display");
+    els.ownerSheetOwnerDisplay = $("owner-sheet-owner-display");
+    els.ownerSheetDukaanId = $("owner-sheet-dukaan-id");
+    els.ownerResetDemoBtn = $("owner-reset-demo-btn");
+    els.voicePanel = $("voice-panel");
+    els.transcriptLabel = $("transcript-label");
+    els.totalUdhaarSub = $("total-udhaar-sub");
     els.statePill = $("state-pill");
     els.homeView = $("home-view");
     els.ledgerView = $("ledger-view");
@@ -2789,6 +2951,110 @@
     els.proofSheetCloseBtn = $("proof-sheet-close-btn");
   }
 
+  function formatListeningCounter(sec) {
+    var s = typeof sec === "number" && sec >= 0 ? Math.floor(sec) : 0;
+    var mins = Math.floor(s / 60);
+    var rem = s % 60;
+    return mins + ":" + (rem < 10 ? "0" + rem : String(rem));
+  }
+
+  function stopListeningVisualTimer() {
+    if (listeningTimerId !== null) {
+      clearInterval(listeningTimerId);
+      listeningTimerId = null;
+    }
+    listeningSeconds = 0;
+  }
+
+  function syncVoicePanelVisualState() {
+    if (!els.voicePanel || !els.statePill) return;
+    var cls = els.statePill.classList;
+    var state = "idle";
+    if (cls.contains("state-listening")) {
+      state = "listening";
+    } else if (cls.contains("state-speaking")) {
+      state = "speaking";
+    } else if (cls.contains("state-processing")) {
+      state = "processing";
+    }
+
+    var wasListening = els.voicePanel.classList.contains("is-listening");
+    els.voicePanel.classList.remove("is-idle", "is-listening", "is-speaking", "is-processing");
+    els.voicePanel.classList.add("is-" + state);
+
+    if (state === "listening") {
+      if (!wasListening || listeningTimerId === null) {
+        stopListeningVisualTimer();
+        if (els.transcriptLabel) {
+          els.transcriptLabel.textContent = "Sun raha hoon... 0:00";
+        }
+        listeningTimerId = setInterval(function () {
+          listeningSeconds += 1;
+          if (els.transcriptLabel) {
+            els.transcriptLabel.textContent = "Sun raha hoon... " + formatListeningCounter(listeningSeconds);
+          }
+        }, 1000);
+      }
+    } else {
+      stopListeningVisualTimer();
+      if (els.transcriptLabel) {
+        if (state === "speaking") {
+          els.transcriptLabel.textContent = "Bol raha hoon...";
+        } else if (state === "processing") {
+          els.transcriptLabel.textContent = "Processing...";
+        } else {
+          els.transcriptLabel.textContent = "LIVE TRANSCRIPT";
+        }
+      }
+    }
+  }
+
+  function initVoicePanelVisualObserver() {
+    syncVoicePanelVisualState();
+    if (typeof MutationObserver === "undefined" || !els.statePill) return;
+    var observer = new MutationObserver(syncVoicePanelVisualState);
+    observer.observe(els.statePill, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  function syncLedgerSubLine() {
+    if (!els.totalUdhaarSub || !els.customerList) return;
+    var count = els.customerList.querySelectorAll(".customer-row").length;
+    els.totalUdhaarSub.textContent =
+      count === 0
+        ? "Sab hisaab clear hai"
+        : count + (count === 1 ? " customer ka udhaar baaki" : " customers ka udhaar baaki");
+  }
+
+  function initLedgerSubObserver() {
+    syncLedgerSubLine();
+    if (typeof MutationObserver === "undefined" || !els.customerList) return;
+    var observer = new MutationObserver(syncLedgerSubLine);
+    observer.observe(els.customerList, { childList: true });
+  }
+
+  function decorateDisputeAvatars() {
+    if (!els.disputesList) return;
+    var rows = els.disputesList.querySelectorAll(".dispute-row");
+    for (var i = 0; i < rows.length; i++) {
+      var top = rows[i].querySelector(".dispute-row-top");
+      if (!top || top.querySelector(".customer-avatar")) continue;
+      var custEl = top.querySelector(".dispute-customer");
+      var custName = custEl ? custEl.textContent : "Customer";
+      var avatarEl = document.createElement("span");
+      avatarEl.className = "customer-avatar dispute-avatar " + getAvatarColorClass(custName);
+      avatarEl.setAttribute("aria-hidden", "true");
+      avatarEl.textContent = getInitials(custName);
+      top.insertBefore(avatarEl, top.firstChild);
+    }
+  }
+
+  function initDisputesAvatarObserver() {
+    decorateDisputeAvatars();
+    if (typeof MutationObserver === "undefined" || !els.disputesList) return;
+    var observer = new MutationObserver(decorateDisputeAvatars);
+    observer.observe(els.disputesList, { childList: true });
+  }
+
   function init() {
     cacheDom();
     global.VV_Store.init();
@@ -2809,6 +3075,9 @@
     renderHistory();
     bindEvents();
     renderOwnerProfileHeader(loadOwnerProfile());
+    initVoicePanelVisualObserver();
+    initLedgerSubObserver();
+    initDisputesAvatarObserver();
     updateStatePill(global.VV_Speech.getState());
     setTranscriptDisplay("", false);
   }

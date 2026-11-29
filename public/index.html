@@ -10,7 +10,15 @@
   <div class="app-shell">
     <header class="app-header">
       <div class="header-brand">
-        <div class="brand-logo" aria-hidden="true">₹</div>
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true">
+            <rect width="32" height="32" rx="8" fill="currentColor" class="brand-logo-bg" />
+            <rect x="5" y="13" width="2.4" height="6" rx="1.2" fill="#FFFFFF" opacity="0.9" />
+            <rect x="9" y="9" width="2.4" height="14" rx="1.2" fill="#FFFFFF" />
+            <path d="M14.5 10.5H23M14.5 14H22M14.5 10.5C17.8 10.5 19.5 12.2 19.5 14.3C19.5 16.5 17.6 17.8 14.5 17.8L21.5 23.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="24.5" y="11" width="2.4" height="10" rx="1.2" fill="#FFFFFF" opacity="0.9" />
+          </svg>
+        </div>
         <div class="brand-text">
           <h1>Vyapar Vaani</h1>
           <div class="brand-subtitle">Voice Credit-Proof Ledger</div>
@@ -18,26 +26,71 @@
       </div>
       <div class="header-actions">
         <span id="state-pill" class="state-pill state-idle">Idle</span>
-        <button id="owner-profile-btn" type="button" class="owner-profile-btn" aria-haspopup="dialog">Meri Dukaan</button>
+        <button id="owner-profile-btn" type="button" class="owner-profile-btn" aria-haspopup="dialog">
+          <span class="owner-chip-avatar" aria-hidden="true">+</span>
+          <span class="owner-chip-label">Profile banayein</span>
+          <span class="owner-chip-dot" aria-hidden="true"></span>
+        </button>
       </div>
     </header>
 
     <main class="app-main">
       <!-- HOME VIEW -->
       <section id="home-view" class="view">
-        <div class="transcript-card">
-          <div class="transcript-label">LIVE TRANSCRIPT</div>
-          <div id="transcript-box" class="transcript-box is-placeholder" aria-live="polite">
-            Tap mic or type below...
+        <div id="voice-panel" class="voice-panel is-idle">
+          <div class="voice-panel-top transcript-card">
+            <div class="transcript-head">
+              <span class="transcript-dot" aria-hidden="true"></span>
+              <div id="transcript-label" class="transcript-label">LIVE TRANSCRIPT</div>
+            </div>
+            <div id="transcript-box" class="transcript-box is-placeholder" aria-live="polite">
+              Tap mic or type below...
+            </div>
           </div>
-        </div>
 
-        <div class="mic-area">
-          <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">
-            <span class="mic-icon" aria-hidden="true">🎤</span>
-          </button>
-          <div class="mic-caption">Boliye ya type karein</div>
-          <div class="mic-hint">Shor ho to type karein ya Manual entry use karein.</div>
+          <div class="voice-seam">
+            <div class="voice-wave" aria-hidden="true">
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+            </div>
+            <div class="mic-area">
+              <div class="mic-ring-wrap">
+                <span class="mic-pulse-ring mic-pulse-ring-1" aria-hidden="true"></span>
+                <span class="mic-pulse-ring mic-pulse-ring-2" aria-hidden="true"></span>
+                <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">
+                  <span class="mic-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="2" width="6" height="12" rx="3" />
+                      <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                      <line x1="12" y1="19" x2="12" y2="22" />
+                      <line x1="8" y1="22" x2="16" y2="22" />
+                    </svg>
+                  </span>
+                </button>
+              </div>
+              <div class="mic-caption">Boliye ya type karein</div>
+            </div>
+          </div>
+
+          <div class="voice-panel-bottom typed-row">
+            <input
+              id="typed-input"
+              type="text"
+              class="typed-input"
+              placeholder="Boliye ya yahan type karein..."
+              autocomplete="off"
+            />
+            <button id="send-btn" type="button" class="btn btn-primary">Send</button>
+          </div>
         </div>
 
         <div id="question-banner" class="question-banner" hidden>
@@ -120,24 +173,19 @@
         </div>
         <div id="failure-note" class="failure-note" hidden></div>
 
-        <div class="typed-row">
-          <input
-            id="typed-input"
-            type="text"
-            class="typed-input"
-            placeholder="Boliye ya yahan type karein..."
-            autocomplete="off"
-          />
-          <button id="send-btn" type="button" class="btn btn-primary">Send</button>
-        </div>
-
         <div class="quick-commands-block">
           <div class="section-label">Quick commands</div>
           <div id="quick-chips" class="quick-chips"></div>
         </div>
 
         <div class="manual-trigger-wrap">
-          <button id="open-manual-btn" type="button" class="btn btn-outline manual-trigger-btn">+ Manual Entry</button>
+          <button id="open-manual-btn" type="button" class="btn btn-outline manual-trigger-btn">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="10" y1="4" x2="10" y2="16" />
+              <line x1="4" y1="10" x2="16" y2="10" />
+            </svg>
+            <span>Manual Entry</span>
+          </button>
         </div>
 
         <div id="manual-form-card" class="manual-form-card" hidden>
@@ -192,38 +240,39 @@
 
           <div class="confirm-actions">
             <button id="manual-save-btn" type="button" class="btn btn-primary btn-confirm">Draft banayein</button>
-            <button id="manual-close-btn" type="button" class="btn btn-outline btn-reject">Close</button>
+            <button id="manual-close-btn" type="button" class="btn btn-ghost btn-outline btn-reject">Close</button>
           </div>
         </div>
       </section>
 
       <!-- LEDGER VIEW -->
       <section id="ledger-view" class="view" hidden>
-        <div class="ledger-topbar">
-          <button id="open-add-customer-btn" type="button" class="btn btn-outline btn-sm">+ Customer</button>
-        </div>
-
-        <div id="add-customer-card" class="add-customer-card" hidden>
-          <div class="form-field">
-            <label for="add-customer-name" class="field-label">Customer naam</label>
-            <input id="add-customer-name" type="text" maxlength="40" class="field-control" placeholder="Customer ka naam" autocomplete="off" />
-          </div>
-          <div id="add-customer-error" class="banner banner-error" hidden></div>
-          <div class="confirm-actions">
-            <button id="add-customer-save-btn" type="button" class="btn btn-primary btn-sm">Save</button>
-            <button id="add-customer-cancel-btn" type="button" class="btn btn-outline btn-sm">Cancel</button>
-          </div>
-        </div>
-
         <div id="ledger-banner" class="banner" hidden></div>
 
         <div class="summary-card">
           <div class="summary-label">Total udhaar baaki</div>
           <div id="total-udhaar-value" class="summary-value">₹0</div>
+          <div id="total-udhaar-sub" class="summary-sub"></div>
         </div>
 
         <div class="ledger-section">
-          <h2>Customers</h2>
+          <div class="ledger-section-head">
+            <h2>Customers</h2>
+            <button id="open-add-customer-btn" type="button" class="btn btn-outline btn-sm">+ Customer</button>
+          </div>
+
+          <div id="add-customer-card" class="add-customer-card" hidden>
+            <div class="form-field">
+              <label for="add-customer-name" class="field-label">Customer naam</label>
+              <input id="add-customer-name" type="text" maxlength="40" class="field-control" placeholder="Customer ka naam" autocomplete="off" />
+            </div>
+            <div id="add-customer-error" class="banner banner-error" hidden></div>
+            <div class="confirm-actions">
+              <button id="add-customer-save-btn" type="button" class="btn btn-primary btn-sm">Save</button>
+              <button id="add-customer-cancel-btn" type="button" class="btn btn-outline btn-sm">Cancel</button>
+            </div>
+          </div>
+
           <div id="customer-list" class="card-list"></div>
         </div>
 
@@ -237,9 +286,25 @@
         <div id="history-banner" class="banner" hidden></div>
 
         <div id="history-totals" class="history-totals-strip">
-          <span id="history-total-udhaar" class="history-total-pill">Udhaar ₹0</span>
-          <span id="history-total-payment" class="history-total-pill">Payment ₹0</span>
-          <span id="history-total-baaki" class="history-total-pill history-total-baaki">Baaki ₹0</span>
+          <div class="history-total-pill history-total-udhaar">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 11L11 5M7 5h4v4" />
+            </svg>
+            <span id="history-total-udhaar">Udhaar ₹0</span>
+          </div>
+          <div class="history-total-pill history-total-payment">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5L5 11M9 11H5V7" />
+            </svg>
+            <span id="history-total-payment">Payment ₹0</span>
+          </div>
+          <div class="history-total-pill history-total-baaki">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" />
+              <path d="M8 5v3l2 1.5" />
+            </svg>
+            <span id="history-total-baaki">Baaki ₹0</span>
+          </div>
         </div>
 
         <div id="history-filters" class="history-filters" role="group" aria-label="History filter">
@@ -269,24 +334,62 @@
     </main>
 
     <nav class="tab-bar" aria-label="Primary navigation">
-      <button id="tab-home" type="button" class="tab-btn is-active">Home</button>
-      <button id="tab-ledger" type="button" class="tab-btn">Ledger</button>
-      <button id="tab-history" type="button" class="tab-btn">History</button>
-      <button id="tab-disputes" type="button" class="tab-btn">Disputes</button>
+      <button id="tab-home" type="button" class="tab-btn is-active">
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+          </svg>
+        </span>
+        <span class="tab-label">Home</span>
+      </button>
+      <button id="tab-ledger" type="button" class="tab-btn">
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5z" />
+            <path d="M9 8h6M9 11.5h5M9 8c2.2 0 3.5 1.1 3.5 2.7S11.2 13.5 9 13.5l4.5 4" />
+          </svg>
+        </span>
+        <span class="tab-label">Ledger</span>
+      </button>
+      <button id="tab-history" type="button" class="tab-btn">
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15.5 14" />
+          </svg>
+        </span>
+        <span class="tab-label">History</span>
+      </button>
+      <button id="tab-disputes" type="button" class="tab-btn">
+        <span class="tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l8 4v5c0 4.8-3.4 8.7-8 9.9-4.6-1.2-8-5.1-8-9.9V7l8-4z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <circle cx="12" cy="16.5" r="0.8" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="tab-label">Disputes</span>
+      </button>
     </nav>
   </div>
 
   <div id="proof-sheet-backdrop" class="sheet-backdrop" hidden>
     <div
       id="proof-sheet"
-      class="sheet-dialog"
+      class="sheet-dialog proof-sheet-dialog"
       role="dialog"
       aria-modal="true"
       aria-labelledby="proof-sheet-title"
       tabindex="-1"
     >
       <div id="proof-sheet-title" class="sheet-label">Simulated customer verification</div>
-      <div id="proof-sheet-message" class="sheet-message"></div>
+      <div class="sheet-chat-canvas">
+        <div class="sheet-chat-bubble">
+          <div id="proof-sheet-message" class="sheet-message"></div>
+          <div class="sheet-proto-note">Prototype: no message is sent.</div>
+        </div>
+      </div>
       <div class="qr-placeholder">Real product: customer scans to verify</div>
       <div id="proof-sheet-error" class="banner banner-error" hidden></div>
       <div id="proof-sheet-actions" class="sheet-actions"></div>
@@ -324,6 +427,18 @@
         <button id="owner-sheet-close-btn" type="button" class="btn btn-outline btn-sm">Band karein</button>
       </div>
 
+      <div class="owner-profile-hero">
+        <div class="owner-hero-row">
+          <div id="owner-sheet-avatar" class="owner-hero-avatar" aria-hidden="true">+</div>
+          <div class="owner-hero-meta">
+            <div id="owner-sheet-shop-display" class="owner-hero-shop">Meri Dukaan</div>
+            <div id="owner-sheet-owner-display" class="owner-hero-owner"></div>
+            <div id="owner-sheet-dukaan-id" class="owner-hero-id">Dukaan ID: VV-0000</div>
+          </div>
+        </div>
+        <div class="owner-hero-disclaimer">Simulated account: koi real login nahi hai. Data is device par save hota hai.</div>
+      </div>
+
       <div class="owner-sheet-section">
         <div class="form-field">
           <label for="owner-shop-input" class="field-label">Dukaan ka naam</label>
@@ -344,7 +459,7 @@
 
       <div class="owner-sheet-section owner-lang-section">
         <h3 class="owner-section-heading">Aane wali bhashayein</h3>
-        <div class="owner-lang-info">Abhi bolne ki bhasha: Hindi aur Hinglish</div>
+        <div class="owner-lang-info">Abhi bolne ki bhasha: <span class="lang-active-tag">Hindi</span> <span class="lang-active-tag">Hinglish</span></div>
         <div class="lang-chips-grid">
           <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Bhojpuri</span><span class="lang-soon">Coming soon</span></button>
           <button type="button" class="lang-chip" disabled aria-disabled="true"><span class="lang-name">Marathi</span><span class="lang-soon">Coming soon</span></button>
@@ -359,7 +474,10 @@
 
       <div class="owner-sheet-section owner-trust-section">
         <div class="owner-trust-text">Data is device par save hota hai.</div>
-        <span class="badge owner-roadmap-badge">Cloud backup: Simulated (roadmap)</span>
+        <div class="owner-trust-footer">
+          <span class="badge owner-roadmap-badge">Cloud backup: Simulated (roadmap)</span>
+          <button id="owner-reset-demo-btn" type="button" class="reset-link">Reset demo data</button>
+        </div>
       </div>
     </div>
   </div>
