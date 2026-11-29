@@ -213,14 +213,29 @@
           <div id="customer-list" class="card-list"></div>
         </div>
 
-        <div class="ledger-section">
-          <h2>Recent</h2>
-          <div id="recent-list" class="card-list"></div>
-        </div>
-
         <div class="reset-wrap">
           <button id="reset-demo-btn" type="button" class="reset-link">Reset demo data</button>
         </div>
+      </section>
+
+      <!-- HISTORY VIEW -->
+      <section id="history-view" class="view" hidden>
+        <div id="history-banner" class="banner" hidden></div>
+
+        <div id="history-totals" class="history-totals-strip">
+          <span id="history-total-udhaar" class="history-total-pill">Udhaar ₹0</span>
+          <span id="history-total-payment" class="history-total-pill">Payment ₹0</span>
+          <span id="history-total-baaki" class="history-total-pill history-total-baaki">Baaki ₹0</span>
+        </div>
+
+        <div id="history-filters" class="history-filters" role="group" aria-label="History filter">
+          <button type="button" class="filter-chip is-active" data-history-filter="all" aria-pressed="true">Sab</button>
+          <button type="button" class="filter-chip" data-history-filter="udhaar" aria-pressed="false">Udhaar</button>
+          <button type="button" class="filter-chip" data-history-filter="payment" aria-pressed="false">Payment</button>
+          <button type="button" class="filter-chip" data-history-filter="dispute" aria-pressed="false">Dispute</button>
+        </div>
+
+        <div id="history-list" class="history-list"></div>
       </section>
 
       <!-- DISPUTES VIEW -->
@@ -242,6 +257,7 @@
     <nav class="tab-bar" aria-label="Primary navigation">
       <button id="tab-home" type="button" class="tab-btn is-active">Home</button>
       <button id="tab-ledger" type="button" class="tab-btn">Ledger</button>
+      <button id="tab-history" type="button" class="tab-btn">History</button>
       <button id="tab-disputes" type="button" class="tab-btn">Disputes</button>
     </nav>
   </div>
@@ -287,6 +303,7 @@
   <script src="store.js"></script>
   <script src="edit-logic.js"></script>
   <script src="query-logic.js"></script>
+  <script src="ledger-logic.js"></script>
   <script src="proof-ui.js"></script>
   <script src="split-logic.js"></script>
   <script src="manual-logic.js"></script>

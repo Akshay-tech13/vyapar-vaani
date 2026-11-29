@@ -122,6 +122,8 @@
     var tab = hooks.getActiveTab();
     if (tab === "home" && hooks.els.feedbackBanner) {
       hooks.setStatusBanner("success", message, lastHomeTxId);
+    } else if (tab === "history" && hooks.els.historyBanner) {
+      setBannerEl(hooks.els.historyBanner, null, "success", message);
     } else if (hooks.els.ledgerBanner) {
       setBannerEl(hooks.els.ledgerBanner, null, "success", message);
     }
@@ -130,6 +132,9 @@
   function clearLedgerBanner() {
     if (hooks && hooks.els.ledgerBanner) {
       setBannerEl(hooks.els.ledgerBanner, null, "", "");
+    }
+    if (hooks && hooks.els.historyBanner) {
+      setBannerEl(hooks.els.historyBanner, null, "", "");
     }
   }
 
@@ -159,6 +164,9 @@
   function refreshAll() {
     if (hooks && typeof hooks.renderLedger === "function") {
       hooks.renderLedger();
+    }
+    if (hooks && typeof hooks.renderHistory === "function") {
+      hooks.renderHistory();
     }
     renderDisputes();
     syncHomeVerifyButton();
@@ -250,7 +258,8 @@
               var eBtn = el("button", "btn btn-outline btn-sm", "Evidence");
               eBtn.type = "button";
               eBtn.addEventListener("click", function () {
-                openEvidence(targetId, "ledger", eBtn);
+                var retTab = (hooks && typeof hooks.getActiveTab === "function" && hooks.getActiveTab()) || "history";
+                openEvidence(targetId, retTab, eBtn);
               });
               actions.appendChild(eBtn);
             })(tx.id);
@@ -480,6 +489,7 @@
 
     hooks.els.homeView.hidden = true;
     hooks.els.ledgerView.hidden = true;
+    if (hooks.els.historyView) hooks.els.historyView.hidden = true;
     hooks.els.disputesView.hidden = true;
     hooks.els.evidenceView.hidden = false;
 

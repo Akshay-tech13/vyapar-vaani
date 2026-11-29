@@ -65,6 +65,8 @@
   var lastQuestionParsed = null;
   var manualType = "udhaar";
   var manualRows = [{ productId: "", qty: "", rate: "" }];
+  var historyFilter = "all";
+  var expandedCustomerIds = {};
 
   function $(id) {
     return document.getElementById(id);
@@ -103,14 +105,17 @@
 
   function formatNumber(val) {
     if (typeof val !== "number" || !isFinite(val)) return "0";
-    if (Math.abs(val - Math.round(val)) < 1e-9) {
-      return String(Math.round(val));
+    var rounded = round2(val);
+    if (rounded === 0) return "0";
+    if (Math.abs(rounded - Math.round(rounded)) < 1e-9) {
+      var whole = Math.round(rounded);
+      return whole === 0 ? "0" : String(whole);
     }
-    return String(Math.round(val * 100) / 100);
+    return String(rounded);
   }
 
   function formatRupees(val) {
-    var num = typeof val === "number" && isFinite(val) ? val : 0;
+    var num = round2(typeof val === "number" && isFinite(val) ? val : 0);
     if (num < 0) {
       return "-₹" + formatNumber(Math.abs(num));
     }
@@ -435,6 +440,7 @@
       if (res && res.ok) {
         setStatusBanner("success", "Entry hata di gayi.", null);
         renderLedger();
+        renderHistory();
         global.VV_Speech.speak("Entry hata di gayi.", { autoRelisten: false });
       } else {
         setStatusBanner("error", (res && res.error) || "Entry hata nahi sakte.");
@@ -1245,6 +1251,7 @@
         var editUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
         setStatusBanner("success", msg, editUdhaarId);
         renderLedger();
+        renderHistory();
         global.VV_Speech.speak(result.message, { autoRelisten: false });
       } else {
         setStatusBanner("error", (result && result.error) || "Save nahi ho saka.");
@@ -1302,6 +1309,7 @@
 
   function refreshCustomerDependents(preferredCustomerId) {
     renderLedger();
+    renderHistory();
     if (els.manualCustomer) {
       var keepId = preferredCustomerId || els.manualCustomer.value || "";
       var placeholder = manualType === "cash_sale" ? "-- Optional (koi nahi) --" : "-- Customer chuniye --";
@@ -1681,64 +1689,58 @@
   }
 
   function renderLedger() {
-    if (!els.totalUdhaarValue || !els.customerList || !els.recentList) return;
-
-    var totalUdhaar = global.VV_Store.getTotalUdhaar();
-    els.totalUdhaarValue.textContent = formatRupees(totalUdhaar);
+    if (!els.totalUdhaarValue || !els.customerList) return;
 
     var customers = global.VV_Store.getCustomers();
-    var customerNameMap = {};
+    var debt = global.VV_Ledger
+      ? global.VV_Ledger.debtRows(customers)
+      : { rows: [], total: global.VV_Store.getTotalUdhaar() };
+
+    els.totalUdhaarValue.textContent = formatRupees(debt.total);
     els.customerList.innerHTML = "";
 
-    for (var i = 0; i < customers.length; i++) {
-      var c = customers[i];
-      customerNameMap[c.id] = c.name;
+    if (debt.rows.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty-note";
+      empty.textContent = "Abhi kisi ka udhaar baaki nahi hai.";
+      els.customerList.appendChild(empty);
+    } else {
+      for (var i = 0; i < debt.rows.length; i++) {
+        var c = debt.rows[i];
+        var row = document.createElement("div");
+        row.className = "customer-row";
 
-      var row = document.createElement("div");
-      row.className = "customer-row";
+        var infoEl = document.createElement("div");
+        infoEl.className = "customer-info";
 
-      var badgeCls =
-        c.status === "Settled"
-          ? "status-settled"
-          : (c.status === "Advance" ? "status-advance" : "status-pending");
+        var nameEl = document.createElement("span");
+        nameEl.className = "customer-name";
+        nameEl.textContent = c.name;
+        infoEl.appendChild(nameEl);
 
-      var infoEl = document.createElement("div");
-      infoEl.className = "customer-info";
+        var balEl = document.createElement("div");
+        balEl.className = "customer-balance";
+        balEl.textContent = formatRupees(c.balance);
 
-      var nameEl = document.createElement("span");
-      nameEl.className = "customer-name";
-      nameEl.textContent = c.name;
-
-      var statusEl = document.createElement("span");
-      statusEl.className = "status-badge " + badgeCls;
-      statusEl.textContent = c.status;
-
-      infoEl.appendChild(nameEl);
-      infoEl.appendChild(statusEl);
-
-      var balEl = document.createElement("div");
-      balEl.className = "customer-balance";
-      balEl.textContent = formatRupees(c.balance);
-
-      row.appendChild(infoEl);
-      row.appendChild(balEl);
-      els.customerList.appendChild(row);
+        row.appendChild(infoEl);
+        row.appendChild(balEl);
+        els.customerList.appendChild(row);
+      }
     }
 
-    var transactions = global.VV_Store.getTransactions();
     if (global.VV_ProofUI) {
-      global.VV_ProofUI.renderRecentRows(els.recentList, transactions, customerNameMap);
       global.VV_ProofUI.renderDisputes();
       global.VV_ProofUI.syncHomeVerifyButton();
-      return;
     }
-    els.recentList.innerHTML = "";
+  }
 
-    if (transactions.length === 0) {
+  function renderFallbackHistoryRows(container, transactions, customerNameMap) {
+    container.innerHTML = "";
+    if (!transactions || transactions.length === 0) {
       var empty = document.createElement("div");
       empty.className = "empty-note";
       empty.textContent = "Abhi koi entry nahi hai.";
-      els.recentList.appendChild(empty);
+      container.appendChild(empty);
       return;
     }
 
@@ -1746,6 +1748,7 @@
       udhaar: { label: "Udhaar", cls: "badge-udhaar" },
       payment: { label: "Payment", cls: "badge-payment" },
       sale: { label: "Cash Sale", cls: "badge-sale" },
+      correction: { label: "Correction", cls: "badge-correction" },
       reversal: { label: "Reversed entry", cls: "badge-reversal" }
     };
 
@@ -1757,37 +1760,228 @@
         Array.isArray(tx.warnings) && tx.warnings.length > 0
           ? tx.warnings.join(" • ")
           : "";
-      var isReversed = tx.status === "reversed";
+      var isReversed = tx.status === "reversed" || Boolean(tx.isReversed);
 
       var itemEl = document.createElement("div");
       itemEl.className = isReversed ? "recent-row recent-row-reversed" : "recent-row";
-      itemEl.innerHTML =
-        '<div class="recent-main">' +
-          '<div class="recent-top">' +
-            '<span class="badge ' + meta.cls + '">' + escapeHtml(meta.label) + "</span>" +
-            '<span class="recent-who">' + escapeHtml(who) + "</span>" +
-            (isReversed ? '<span class="badge badge-reversed">Reversed</span>' : "") +
-            '<span class="recent-amount">' + escapeHtml(formatRupees(tx.totalAmount)) + "</span>" +
-          "</div>" +
-          '<div class="recent-meta">' +
-            '<span class="recent-time">' + escapeHtml(formatTxTime(tx.datetime)) + "</span>" +
-            (warnText ? '<span class="recent-warnings">' + escapeHtml(warnText) + "</span>" : "") +
-          "</div>" +
-          (tx.editNote ? '<div class="recent-edit-note">' + escapeHtml(tx.editNote) + "</div>" : "") +
-        "</div>";
 
-      els.recentList.appendChild(itemEl);
+      var mainEl = document.createElement("div");
+      mainEl.className = "recent-main";
+
+      var topEl = document.createElement("div");
+      topEl.className = "recent-top";
+
+      var typeBadge = document.createElement("span");
+      typeBadge.className = "badge " + meta.cls;
+      typeBadge.textContent = meta.label;
+      topEl.appendChild(typeBadge);
+
+      var whoEl = document.createElement("span");
+      whoEl.className = "recent-who";
+      whoEl.textContent = who;
+      topEl.appendChild(whoEl);
+
+      if (isReversed) {
+        var revBadge = document.createElement("span");
+        revBadge.className = "badge badge-reversed";
+        revBadge.textContent = "Reversed";
+        topEl.appendChild(revBadge);
+      }
+
+      var amtEl = document.createElement("span");
+      amtEl.className = "recent-amount";
+      amtEl.textContent = formatRupees(tx.totalAmount);
+      topEl.appendChild(amtEl);
+
+      mainEl.appendChild(topEl);
+
+      var metaEl = document.createElement("div");
+      metaEl.className = "recent-meta";
+
+      var timeEl = document.createElement("span");
+      timeEl.className = "recent-time";
+      timeEl.textContent = formatTxTime(tx.datetime);
+      metaEl.appendChild(timeEl);
+
+      if (warnText) {
+        var warnEl = document.createElement("span");
+        warnEl.className = "recent-warnings";
+        warnEl.textContent = warnText;
+        metaEl.appendChild(warnEl);
+      }
+      mainEl.appendChild(metaEl);
+
+      if (tx.editNote) {
+        var noteEl = document.createElement("div");
+        noteEl.className = "recent-edit-note";
+        noteEl.textContent = tx.editNote;
+        mainEl.appendChild(noteEl);
+      }
+
+      itemEl.appendChild(mainEl);
+      container.appendChild(itemEl);
+    }
+  }
+
+  function syncHistoryFilterChips() {
+    if (!els.historyFilters) return;
+    var chips = els.historyFilters.querySelectorAll(".filter-chip");
+    for (var i = 0; i < chips.length; i++) {
+      var mode = chips[i].getAttribute("data-history-filter") || "all";
+      var active = mode === historyFilter;
+      chips[i].classList.toggle("is-active", active);
+      chips[i].setAttribute("aria-pressed", active ? "true" : "false");
+    }
+  }
+
+  function renderHistory() {
+    if (!els.historyList || !global.VV_Ledger) return;
+
+    syncHistoryFilterChips();
+
+    var customers = global.VV_Store.getCustomers();
+    var customerNameMap = {};
+    for (var cIdx = 0; cIdx < customers.length; cIdx++) {
+      customerNameMap[customers[cIdx].id] = customers[cIdx].name;
+    }
+
+    var txsChrono = global.VV_Store.getTransactions().slice().reverse();
+    var disputedIds = [];
+    for (var tIdx = 0; tIdx < txsChrono.length; tIdx++) {
+      var txItem = txsChrono[tIdx];
+      if (txItem.type === "udhaar" && global.VV_Store.getProofStatus(txItem.id) === "disputed") {
+        disputedIds.push(txItem.id);
+      }
+    }
+
+    var summary = global.VV_Ledger.historySummary(customers, txsChrono);
+    if (els.historyTotalUdhaar) {
+      els.historyTotalUdhaar.textContent = "Udhaar " + formatRupees(summary.totals.udhaar);
+    }
+    if (els.historyTotalPayment) {
+      els.historyTotalPayment.textContent = "Payment " + formatRupees(summary.totals.payments);
+    }
+    if (els.historyTotalBaaki) {
+      els.historyTotalBaaki.textContent = "Baaki " + formatRupees(summary.totals.baaki);
+    }
+
+    els.historyList.innerHTML = "";
+    var renderedCards = 0;
+
+    for (var i = 0; i < summary.rows.length; i++) {
+      (function (row) {
+        var st = global.VV_Ledger.statement(txsChrono, row.customerId);
+        var filtered = global.VV_Ledger.filterEntries(st.entries, historyFilter, disputedIds);
+
+        if (historyFilter !== "all" && filtered.length === 0) {
+          return;
+        }
+
+        renderedCards += 1;
+        var isExpanded = Boolean(expandedCustomerIds[row.customerId]);
+
+        var card = document.createElement("div");
+        card.className = "history-card";
+
+        var headerBtn = document.createElement("button");
+        headerBtn.type = "button";
+        headerBtn.className = "history-card-header";
+        headerBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+
+        var topRow = document.createElement("div");
+        topRow.className = "history-card-top";
+
+        var titleWrap = document.createElement("div");
+        titleWrap.className = "history-card-title";
+
+        var nameEl = document.createElement("span");
+        nameEl.className = "customer-name";
+        nameEl.textContent = row.name;
+
+        var badgeLabel =
+          row.status === "settled"
+            ? "Settled"
+            : (row.status === "advance" ? "Advance" : "Pending");
+        var badgeCls =
+          row.status === "settled"
+            ? "status-settled"
+            : (row.status === "advance" ? "status-advance" : "status-pending");
+
+        var statusBadge = document.createElement("span");
+        statusBadge.className = "status-badge " + badgeCls;
+        statusBadge.textContent = badgeLabel;
+
+        titleWrap.appendChild(nameEl);
+        titleWrap.appendChild(statusBadge);
+
+        var chevronEl = document.createElement("span");
+        chevronEl.className = "history-card-chevron";
+        chevronEl.textContent = isExpanded ? "▾" : "▸";
+
+        topRow.appendChild(titleWrap);
+        topRow.appendChild(chevronEl);
+
+        var statsEl = document.createElement("div");
+        statsEl.className = "history-card-stats";
+        var balPart =
+          row.status === "advance"
+            ? "Advance " + formatRupees(Math.abs(row.balance))
+            : "Baaki " + formatRupees(row.balance);
+        statsEl.textContent =
+          "Udhaar " +
+          formatRupees(row.udhaarTotal) +
+          " · Payment " +
+          formatRupees(row.paymentsTotal) +
+          " · " +
+          balPart;
+
+        headerBtn.appendChild(topRow);
+        headerBtn.appendChild(statsEl);
+
+        var entriesEl = document.createElement("div");
+        entriesEl.className = "history-card-entries";
+        entriesEl.hidden = !isExpanded;
+
+        if (isExpanded) {
+          if (global.VV_ProofUI) {
+            global.VV_ProofUI.renderRecentRows(entriesEl, filtered, customerNameMap);
+          } else {
+            renderFallbackHistoryRows(entriesEl, filtered, customerNameMap);
+          }
+        }
+
+        headerBtn.addEventListener("click", function () {
+          if (isEditMode || isUndoMode) return;
+          expandedCustomerIds[row.customerId] = !expandedCustomerIds[row.customerId];
+          renderHistory();
+        });
+
+        card.appendChild(headerBtn);
+        card.appendChild(entriesEl);
+        els.historyList.appendChild(card);
+      })(summary.rows[i]);
+    }
+
+    if (renderedCards === 0) {
+      var emptyCard = document.createElement("div");
+      emptyCard.className = "card-list";
+      var emptyNote = document.createElement("div");
+      emptyNote.className = "empty-note";
+      emptyNote.textContent = "Abhi koi entry nahi hai.";
+      emptyCard.appendChild(emptyNote);
+      els.historyList.appendChild(emptyCard);
     }
   }
 
   function switchTab(tabName) {
-    if (tabName === "ledger" || tabName === "disputes") {
+    if (tabName === "ledger" || tabName === "history" || tabName === "disputes") {
       activeTab = tabName;
     } else {
       activeTab = "home";
     }
     var isHome = activeTab === "home";
     var isLedger = activeTab === "ledger";
+    var isHistory = activeTab === "history";
     var isDisputes = activeTab === "disputes";
 
     if (global.VV_ProofUI) {
@@ -1797,16 +1991,20 @@
 
     els.homeView.hidden = !isHome;
     els.ledgerView.hidden = !isLedger;
+    if (els.historyView) els.historyView.hidden = !isHistory;
     if (els.disputesView) els.disputesView.hidden = !isDisputes;
 
     els.tabHome.classList.toggle("is-active", isHome);
     els.tabLedger.classList.toggle("is-active", isLedger);
+    if (els.tabHistory) els.tabHistory.classList.toggle("is-active", isHistory);
     if (els.tabDisputes) els.tabDisputes.classList.toggle("is-active", isDisputes);
 
     if (isHome && global.VV_ProofUI) {
       global.VV_ProofUI.syncHomeVerifyButton();
     } else if (isLedger) {
       renderLedger();
+    } else if (isHistory) {
+      renderHistory();
     } else if (isDisputes && global.VV_ProofUI) {
       global.VV_ProofUI.renderDisputes();
     }
@@ -1941,6 +2139,7 @@
           var confirmUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
           setStatusBanner("success", msg, confirmUdhaarId);
           renderLedger();
+          renderHistory();
           global.VV_Speech.speak(result.message, { autoRelisten: false });
         } else {
           setStatusBanner("error", (result && result.error) || "Save nahi ho saka.");
@@ -1997,6 +2196,25 @@
     els.tabLedger.addEventListener("click", function () {
       switchTab("ledger");
     });
+
+    if (els.tabHistory) {
+      els.tabHistory.addEventListener("click", function () {
+        switchTab("history");
+      });
+    }
+
+    if (els.historyFilters) {
+      var filterBtns = els.historyFilters.querySelectorAll(".filter-chip");
+      for (var fb = 0; fb < filterBtns.length; fb++) {
+        (function (btn) {
+          btn.addEventListener("click", function () {
+            if (isEditMode || isUndoMode) return;
+            historyFilter = btn.getAttribute("data-history-filter") || "all";
+            renderHistory();
+          });
+        })(filterBtns[fb]);
+      }
+    }
 
     if (els.tabDisputes) {
       els.tabDisputes.addEventListener("click", function () {
@@ -2243,7 +2461,10 @@
       }
       setFailureNote(0);
       setTranscriptDisplay("", false);
+      historyFilter = "all";
+      expandedCustomerIds = {};
       renderLedger();
+      renderHistory();
     });
   }
 
@@ -2251,9 +2472,16 @@
     els.statePill = $("state-pill");
     els.homeView = $("home-view");
     els.ledgerView = $("ledger-view");
+    els.historyView = $("history-view");
     els.disputesView = $("disputes-view");
     els.evidenceView = $("evidence-view");
     els.ledgerBanner = $("ledger-banner");
+    els.historyBanner = $("history-banner");
+    els.historyTotalUdhaar = $("history-total-udhaar");
+    els.historyTotalPayment = $("history-total-payment");
+    els.historyTotalBaaki = $("history-total-baaki");
+    els.historyFilters = $("history-filters");
+    els.historyList = $("history-list");
     els.disputesList = $("disputes-list");
     els.transcriptBox = $("transcript-box");
     els.micBtn = $("mic-btn");
@@ -2322,10 +2550,10 @@
     els.addCustomerCancelBtn = $("add-customer-cancel-btn");
     els.totalUdhaarValue = $("total-udhaar-value");
     els.customerList = $("customer-list");
-    els.recentList = $("recent-list");
     els.resetDemoBtn = $("reset-demo-btn");
     els.tabHome = $("tab-home");
     els.tabLedger = $("tab-ledger");
+    els.tabHistory = $("tab-history");
     els.tabDisputes = $("tab-disputes");
     els.proofSheetBackdrop = $("proof-sheet-backdrop");
     els.proofSheet = $("proof-sheet");
@@ -2348,6 +2576,7 @@
         getActiveTab: function () { return activeTab; },
         switchTab: switchTab,
         renderLedger: renderLedger,
+        renderHistory: renderHistory,
         setStatusBanner: setStatusBanner,
         formatTxTime: formatTxTime
       });
@@ -2355,6 +2584,7 @@
     initSpeech();
     renderQuickCommands();
     renderLedger();
+    renderHistory();
     bindEvents();
     updateStatePill(global.VV_Speech.getState());
     setTranscriptDisplay("", false);
@@ -2363,7 +2593,8 @@
   global.VV_App = {
     init: init,
     switchTab: switchTab,
-    renderLedger: renderLedger
+    renderLedger: renderLedger,
+    renderHistory: renderHistory
   };
 
   if (document.readyState === "loading") {

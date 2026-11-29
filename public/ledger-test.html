@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Ledger Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Ledger Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="ledger-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepClone(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        if (obj instanceof Date) return new Date(obj.getTime());
+        if (Array.isArray(obj)) {
+          var arr = [];
+          for (var i = 0; i < obj.length; i++) arr.push(deepClone(obj[i]));
+          return arr;
+        }
+        var copy = {};
+        var keys = Object.keys(obj);
+        for (var k = 0; k < keys.length; k++) copy[keys[k]] = deepClone(obj[keys[k]]);
+        return copy;
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) deepFreeze(obj[keys[i]]);
+        return obj;
+      }
+
+      function frozenFixture(obj) {
+        return deepFreeze(deepClone(obj));
+      }
+
+      function localIso(year, month1, day, hour, minute) {
+        return new Date(year, month1 - 1, day, hour || 10, minute || 0, 0, 0).toISOString();
+      }
+
+      function makeTx(overrides) {
+        var base = {
+          id: "tx_1",
+          datetime: localIso(2026, 11, 29, 10, 0),
+          type: "udhaar",
+          customerId: "c1",
+          items: [],
+          totalAmount: 100,
+          cashAmount: 0,
+          creditAmount: 100,
+          balanceEffect: 100,
+          status: "saved",
+          transcript: "Sample entry",
+          utterances: ["Sample entry"],
+          warnings: [],
+          editNote: null,
+          linkedTransactionId: null
+        };
+        if (overrides) {
+          var keys = Object.keys(overrides);
+          for (var i = 0; i < keys.length; i++) base[keys[i]] = overrides[keys[i]];
+        }
+        return base;
+      }
+
+      function runAllTests() {
+        var tests = [
+          {
+            id: "L1",
+            section: "debtRows",
+            description: "debtRows keeps only balance > 0, sorts descending, and total equals sum of rows",
+            fn: function () {
+              var customers = frozenFixture([
+                { id: "c1", name: "Customer Beta", balance: 150.5 },
+                { id: "c2", name: "Customer Alpha", balance: 400 },
+                { id: "c3", name: "Customer Gamma", balance: 400 },
+                { id: "c4", name: "Customer Delta", balance: 0 }
+              ]);
+              var res = window.VV_Ledger.debtRows(customers);
+              assertEq(res.rows.length, 3, "row count");
+              assertEq(res.rows[0].customerId, "c2", "first sorted by balance desc then name");
+              assertEq(res.rows[1].customerId, "c3", "second tie-break by name");
+              assertEq(res.rows[2].customerId, "c1", "third lowest positive balance");
+              assertEq(res.total, 950.5, "total equals sum of rows");
+              return "3 debt rows sorted (400, 400, 150.5), total=950.5";
+            }
+          },
+          {
+            id: "L2",
+            section: "debtRows",
+            description: "debtRows excludes zero and negative balances",
+            fn: function () {
+              var customers = frozenFixture([
+                { id: "c1", name: "Customer Zero", balance: 0 },
+                { id: "c2", name: "Customer Negative", balance: -120.25 },
+                { id: "c3", name: "Customer Tiny", balance: 0.001 }
+              ]);
+              var res = window.VV_Ledger.debtRows(customers);
+              assertEq(res.rows.length, 0, "no rows");
+              assertEq(res.total, 0, "total is 0");
+              assert(1 / res.total > 0, "total is positive zero");
+              return "excluded 0, -120.25, and sub-paise rounding";
+            }
+          },
+          {
+            id: "L3",
+            section: "statement",
+            description: "statement totals: udhaar, payment, split entry (credit part only), and correction",
+            fn: function () {
+              var txs = frozenFixture([
+                makeTx({
+                  id: "tx_u1",
+                  datetime: localIso(2026, 11, 29, 9, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 200,
+                  cashAmount: 0,
+                  creditAmount: 200,
+                  balanceEffect: 200
+                }),
+                makeTx({
+                  id: "tx_split",
+                  datetime: localIso(2026, 11, 29, 10, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 180,
+                  cashAmount: 100,
+                  creditAmount: 80,
+                  balanceEffect: 80
+                }),
+                makeTx({
+                  id: "tx_pay",
+                  datetime: localIso(2026, 11, 29, 11, 0),
+                  type: "payment",
+                  customerId: "c1",
+                  totalAmount: 150,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -150
+                }),
+                makeTx({
+                  id: "tx_corr",
+                  datetime: localIso(2026, 11, 29, 12, 0),
+                  type: "correction",
+                  customerId: "c1",
+                  totalAmount: 30,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -30,
+                  linkedTransactionId: "tx_u1"
+                }),
+                makeTx({
+                  id: "tx_other",
+                  datetime: localIso(2026, 11, 29, 12, 30),
+                  type: "udhaar",
+                  customerId: "c2",
+                  totalAmount: 999,
+                  creditAmount: 999,
+                  balanceEffect: 999
+                })
+              ]);
+
+              var st = window.VV_Ledger.statement(txs, "c1");
+              assertEq(st.entries.length, 4, "c1 entry count");
+              assertEq(st.entries[0].id, "tx_corr", "newest first");
+              assertEq(st.entries[3].id, "tx_u1", "oldest last");
+              assertEq(st.udhaarTotal, 280, "udhaarTotal (200 + 80)");
+              assertEq(st.paymentsTotal, 150, "paymentsTotal");
+              assertEq(st.correctionNet, -30, "correctionNet");
+              return "udhaar=280, payment=150, correctionNet=-30";
+            }
+          },
+          {
+            id: "L4",
+            section: "statement",
+            description: "statement excludes reversed originals and reversal rows from totals, keeps them with isReversed, includes opening entries",
+            fn: function () {
+              var txs = frozenFixture([
+                makeTx({
+                  id: "tx_seed_1",
+                  datetime: localIso(2026, 11, 10, 9, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 500,
+                  creditAmount: 500,
+                  balanceEffect: 500
+                }),
+                makeTx({
+                  id: "tx_orig",
+                  datetime: localIso(2026, 11, 28, 10, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 250,
+                  creditAmount: 250,
+                  balanceEffect: 250
+                }),
+                makeTx({
+                  id: "tx_rev",
+                  datetime: localIso(2026, 11, 28, 10, 5),
+                  type: "reversal",
+                  customerId: "c1",
+                  totalAmount: 250,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -250,
+                  linkedTransactionId: "tx_orig"
+                }),
+                makeTx({
+                  id: "tx_pay_ok",
+                  datetime: localIso(2026, 11, 29, 9, 0),
+                  type: "payment",
+                  customerId: "c1",
+                  totalAmount: 100,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -100
+                })
+              ]);
+
+              var st = window.VV_Ledger.statement(txs, "c1");
+              assertEq(st.entries.length, 4, "all 4 entries listed");
+              assertEq(st.udhaarTotal, 500, "opening included, reversed excluded");
+              assertEq(st.paymentsTotal, 100, "payment counted");
+              assertEq(st.correctionNet, 0, "correctionNet 0");
+
+              var byId = {};
+              for (var i = 0; i < st.entries.length; i++) {
+                byId[st.entries[i].id] = st.entries[i];
+              }
+              assertEq(byId.tx_seed_1.isReversed, false, "opening not reversed");
+              assertEq(byId.tx_orig.isReversed, true, "reversed original marked");
+              assertEq(byId.tx_rev.isReversed, true, "reversal row marked");
+              assertEq(byId.tx_pay_ok.isReversed, false, "payment not reversed");
+              return "opening=500 included, reversed pair excluded from totals with isReversed=true";
+            }
+          },
+          {
+            id: "L5",
+            section: "statement",
+            description: "statement reconciles: udhaarTotal - paymentsTotal + correctionNet equals sum of effective balanceEffect",
+            fn: function () {
+              var txs = frozenFixture([
+                makeTx({
+                  id: "tx_seed_2",
+                  datetime: localIso(2026, 11, 12, 9, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 300.25,
+                  creditAmount: 300.25,
+                  balanceEffect: 300.25
+                }),
+                makeTx({
+                  id: "tx_s1",
+                  datetime: localIso(2026, 11, 20, 10, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 180,
+                  cashAmount: 100,
+                  creditAmount: 80,
+                  balanceEffect: 80
+                }),
+                makeTx({
+                  id: "tx_p1",
+                  datetime: localIso(2026, 11, 21, 10, 0),
+                  type: "payment",
+                  customerId: "c1",
+                  totalAmount: 120.5,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -120.5
+                }),
+                makeTx({
+                  id: "tx_c1",
+                  datetime: localIso(2026, 11, 22, 10, 0),
+                  type: "correction",
+                  customerId: "c1",
+                  totalAmount: 25.25,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: 25.25
+                }),
+                makeTx({
+                  id: "tx_u_rev",
+                  datetime: localIso(2026, 11, 23, 10, 0),
+                  type: "udhaar",
+                  customerId: "c1",
+                  totalAmount: 99,
+                  creditAmount: 99,
+                  balanceEffect: 99
+                }),
+                makeTx({
+                  id: "tx_u_rev_row",
+                  datetime: localIso(2026, 11, 23, 10, 5),
+                  type: "reversal",
+                  customerId: "c1",
+                  totalAmount: 99,
+                  cashAmount: 0,
+                  creditAmount: 0,
+                  balanceEffect: -99,
+                  linkedTransactionId: "tx_u_rev"
+                }),
+                makeTx({
+                  id: "tx_sale",
+                  datetime: localIso(2026, 11, 24, 10, 0),
+                  type: "sale",
+                  customerId: "c1",
+                  totalAmount: 60,
+                  cashAmount: 60,
+                  creditAmount: 0,
+                  balanceEffect: 0
+                })
+              ]);
+
+              var st = window.VV_Ledger.statement(txs, "c1");
+              var netFromTotals = Math.round((st.udhaarTotal - st.paymentsTotal + st.correctionNet) * 100) / 100;
+
+              var effSum = 0;
+              for (var i = 0; i < st.entries.length; i++) {
+                if (!st.entries[i].isReversed) {
+                  effSum += st.entries[i].balanceEffect;
+                }
+              }
+              effSum = Math.round(effSum * 100) / 100;
+
+              assertEq(netFromTotals, effSum, "reconciliation");
+              assertEq(netFromTotals, 285, "expected balance 285");
+              return "udhaarTotal - paymentsTotal + correctionNet = " + netFromTotals;
+            }
+          },
+          {
+            id: "L6",
+            section: "historySummary",
+            description: "historySummary rows, statuses (baaki, settled, advance), sort order, totals, and customer balance passthrough",
+            fn: function () {
+              var customers = frozenFixture([
+                { id: "c1", name: "Customer Settled", balance: 0 },
+                { id: "c2", name: "Customer Baaki", balance: 350 },
+                { id: "c3", name: "Customer Advance", balance: -75 }
+              ]);
+              var txs = frozenFixture([
+                makeTx({
+                  id: "tx_1",
+                  customerId: "c2",
+                  type: "udhaar",
+                  totalAmount: 500,
+                  creditAmount: 500,
+                  balanceEffect: 500
+                }),
+                makeTx({
+                  id: "tx_2",
+                  customerId: "c2",
+                  type: "payment",
+                  totalAmount: 150,
+                  creditAmount: 0,
+                  balanceEffect: -150
+                }),
+                makeTx({
+                  id: "tx_3",
+                  customerId: "c3",
+                  type: "payment",
+                  totalAmount: 75,
+                  creditAmount: 0,
+                  balanceEffect: -75
+                })
+              ]);
+
+              var res = window.VV_Ledger.historySummary(customers, txs);
+              assertEq(res.rows.length, 3, "row count");
+              assertEq(res.rows[0].customerId, "c2", "baaki first");
+              assertEq(res.rows[0].status, "baaki", "status baaki");
+              assertEq(res.rows[0].balance, 350, "balance matches customer object");
+              assertEq(res.rows[0].udhaarTotal, 500, "c2 udhaarTotal");
+              assertEq(res.rows[0].paymentsTotal, 150, "c2 paymentsTotal");
+              assertEq(res.rows[0].entryCount, 2, "c2 entryCount");
+
+              assertEq(res.rows[1].customerId, "c1", "settled second");
+              assertEq(res.rows[1].status, "settled", "status settled");
+              assertEq(res.rows[1].balance, 0, "c1 balance");
+              assertEq(res.rows[1].entryCount, 0, "c1 entryCount");
+
+              assertEq(res.rows[2].customerId, "c3", "advance third");
+              assertEq(res.rows[2].status, "advance", "status advance");
+              assertEq(res.rows[2].balance, -75, "c3 balance");
+
+              assertEq(res.totals.udhaar, 500, "totals.udhaar");
+              assertEq(res.totals.payments, 225, "totals.payments");
+              assertEq(res.totals.baaki, 350, "totals.baaki sums positive only");
+              return "sorted baaki -> settled -> advance; totals udhaar=500, payments=225, baaki=350";
+            }
+          },
+          {
+            id: "L7",
+            section: "filterEntries",
+            description: "filterEntries handles all, udhaar, payment, and dispute (disputed udhaar + corrections)",
+            fn: function () {
+              var entries = frozenFixture([
+                makeTx({ id: "u_disp", type: "udhaar", isReversed: false }),
+                makeTx({ id: "u_ok", type: "udhaar", isReversed: false }),
+                makeTx({ id: "u_rev", type: "udhaar", status: "reversed", isReversed: true }),
+                makeTx({ id: "p_1", type: "payment", isReversed: false }),
+                makeTx({ id: "corr_1", type: "correction", balanceEffect: -20, isReversed: false }),
+                makeTx({ id: "rev_1", type: "reversal", isReversed: true })
+              ]);
+              var disputedIds = frozenFixture(["u_disp"]);
+
+              var allRes = window.VV_Ledger.filterEntries(entries, "all", disputedIds);
+              assertEq(allRes.length, 6, "all returns 6");
+
+              var udhRes = window.VV_Ledger.filterEntries(entries, "udhaar", disputedIds);
+              assertEq(udhRes.length, 3, "udhaar returns 3 including reversed");
+              assertEq(udhRes[2].isReversed, true, "reversed entry retains isReversed");
+
+              var payRes = window.VV_Ledger.filterEntries(entries, "payment", disputedIds);
+              assertEq(payRes.length, 1, "payment returns 1");
+              assertEq(payRes[0].id, "p_1", "payment id");
+
+              var dispRes = window.VV_Ledger.filterEntries(entries, "dispute", disputedIds);
+              assertEq(dispRes.length, 2, "dispute returns 2");
+              assertEq(dispRes[0].id, "u_disp", "disputed udhaar");
+              assertEq(dispRes[1].id, "corr_1", "correction entry");
+              return "all=6, udhaar=3, payment=1, dispute=2";
+            }
+          },
+          {
+            id: "L8",
+            section: "immutability",
+            description: "none of the VV_Ledger functions mutate a deep-frozen input",
+            fn: function () {
+              var customers = frozenFixture([
+                { id: "c1", name: "Customer One", balance: 200 },
+                { id: "c2", name: "Customer Two", balance: 0 }
+              ]);
+              var txs = frozenFixture([
+                makeTx({
+                  id: "tx_1",
+                  customerId: "c1",
+                  type: "udhaar",
+                  items: [{ productId: "p1", name: "Item 1", qty: 2, rate: 100, amount: 200 }],
+                  totalAmount: 200,
+                  creditAmount: 200,
+                  balanceEffect: 200
+                })
+              ]);
+              var disputedIds = frozenFixture(["tx_1"]);
+
+              var dRes = window.VV_Ledger.debtRows(customers);
+              var sRes = window.VV_Ledger.statement(txs, "c1");
+              var hRes = window.VV_Ledger.historySummary(customers, txs);
+              var fRes = window.VV_Ledger.filterEntries(sRes.entries, "dispute", disputedIds);
+
+              dRes.rows[0].balance = 9999;
+              sRes.entries[0].totalAmount = 9999;
+              sRes.entries[0].items[0].qty = 9999;
+              hRes.rows[0].balance = 9999;
+              fRes[0].totalAmount = 9999;
+
+              assertEq(customers[0].balance, 200, "customers intact");
+              assertEq(txs[0].totalAmount, 200, "tx totalAmount intact");
+              assertEq(txs[0].items[0].qty, 2, "tx items intact");
+              assertEq(disputedIds[0], "tx_1", "disputedIds intact");
+              return "deep-frozen inputs untouched and returned copies independent";
+            }
+          }
+        ];
+
+        var passed = 0;
+        var failed = 0;
+        tbodyEl.innerHTML = "";
+
+        for (var i = 0; i < tests.length; i++) {
+          var t = tests[i];
+          var status = "PASS";
+          var details = "";
+          try {
+            details = t.fn() || "OK";
+            passed += 1;
+          } catch (err) {
+            status = "FAIL";
+            details = err && err.message ? err.message : String(err);
+            failed += 1;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+
+          var tdId = document.createElement("td");
+          tdId.textContent = t.id;
+          var tdSec = document.createElement("td");
+          tdSec.textContent = t.section;
+          var tdDesc = document.createElement("td");
+          tdDesc.textContent = t.description;
+          var tdDet = document.createElement("td");
+          tdDet.textContent = details;
+          var tdStat = document.createElement("td");
+          var badge = document.createElement("span");
+          badge.className = "badge " + (status === "PASS" ? "pass" : "fail");
+          badge.textContent = status;
+          tdStat.appendChild(badge);
+
+          tr.appendChild(tdId);
+          tr.appendChild(tdSec);
+          tr.appendChild(tdDesc);
+          tr.appendChild(tdDet);
+          tr.appendChild(tdStat);
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          (failed === 0 ? "ALL PASS: " : "FAILURES: ") +
+          passed +
+          "/" +
+          tests.length +
+          " passed, " +
+          failed +
+          " failed";
+      }
+
+      runTestsBtn.addEventListener("click", runAllTests);
+      runAllTests();
+    })();
+  </script>
+</body>
+</html>

@@ -807,14 +807,24 @@ input {
 
 .tab-btn {
   flex: 1;
+  min-width: 0;
   min-height: 48px;
+  padding: 0 4px;
   border: none;
   background: #FFFFFF;
   color: #4B5563;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   border-top: 3px solid transparent;
+}
+
+@media (max-width: 400px) {
+  .tab-btn {
+    font-size: 14px;
+    padding: 0 2px;
+  }
 }
 
 .tab-btn.is-active {
@@ -1489,4 +1499,118 @@ input {
   font-size: 16px;
   font-weight: 600;
   color: #1E3A8A;
+}
+
+.history-totals-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-total-pill {
+  flex: 1 1 auto;
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #111827;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.history-total-baaki {
+  border-color: #BFDBFE;
+  background: #EFF6FF;
+  color: #1E3A8A;
+}
+
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.filter-chip {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #374151;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.filter-chip.is-active {
+  background: #1E3A8A;
+  border-color: #1E3A8A;
+  color: #FFFFFF;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-card {
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.history-card-header {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  border: none;
+  background: #FFFFFF;
+  color: #111827;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.history-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.history-card-chevron {
+  font-size: 13px;
+  color: #6B7280;
+  white-space: nowrap;
+}
+
+.history-card-stats {
+  font-size: 13px;
+  color: #4B5563;
+  word-break: break-word;
+}
+
+.history-card-entries {
+  border-top: 1px solid #E5E7EB;
+  background: #F9FAFB;
+}
+
+.history-card-entries[hidden] {
+  display: none;
 }
