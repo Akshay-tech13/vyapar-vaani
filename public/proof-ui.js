@@ -180,7 +180,8 @@
       udhaar: { label: "Udhaar", cls: "badge-udhaar" },
       payment: { label: "Payment", cls: "badge-payment" },
       sale: { label: "Cash Sale", cls: "badge-sale" },
-      correction: { label: "Correction", cls: "badge-correction" }
+      correction: { label: "Correction", cls: "badge-correction" },
+      reversal: { label: "Reversed entry", cls: "badge-reversal" }
     };
 
     for (var i = 0; i < transactions.length; i++) {
@@ -193,16 +194,19 @@
           : "";
 
       var isOpening = global.VV_Proof.isOpeningEntry(tx);
-      var showProof = !isOpening && (tx.type === "udhaar" || tx.type === "correction");
+      var isReversed = tx.status === "reversed";
+      var showProof = !isOpening && !isReversed && (tx.type === "udhaar" || tx.type === "correction");
       var proofStatus = showProof ? global.VV_Store.getProofStatus(tx.id) : null;
 
-      var row = el("div", "recent-row");
+      var row = el("div", isReversed ? "recent-row recent-row-reversed" : "recent-row");
       var main = el("div", "recent-main");
 
       var top = el("div", "recent-top");
       top.appendChild(el("span", "badge " + meta.cls, meta.label));
       top.appendChild(el("span", "recent-who", who));
-      if (showProof) {
+      if (isReversed) {
+        top.appendChild(el("span", "badge badge-reversed", "Reversed"));
+      } else if (showProof) {
         top.appendChild(createProofBadge(proofStatus));
       }
       var amtText =

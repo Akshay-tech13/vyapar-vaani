@@ -316,8 +316,13 @@
       return b.idx - a.idx;
     });
 
+    var reversedIds = buildReversedIdMap();
     return indexed.map(function (entry) {
-      return deepFreeze(deepClone(entry.tx));
+      var copy = deepClone(entry.tx);
+      if (copy.id && reversedIds[copy.id] && copy.type !== "reversal" && copy.status === "saved") {
+        copy.status = "reversed";
+      }
+      return deepFreeze(copy);
     });
   }
 
@@ -426,6 +431,7 @@
 
     var inputItems = Array.isArray(parsed.items) ? parsed.items : [];
     var savedItems = [];
+    var stockDeducted = [];
 
     for (var i = 0; i < inputItems.length; i++) {
       var rawItem = inputItems[i];
@@ -457,11 +463,20 @@
       }
 
       if (qty > 0) {
+        var deductedQty = 0;
         if (qty > prod.stock) {
           addUniqueWarning(storeWarnings, "stock low");
+          deductedQty = roundNumber(prod.stock);
           prod.stock = 0;
         } else {
+          deductedQty = roundNumber(qty);
           prod.stock = roundNumber(prod.stock - qty);
+        }
+        if (deductedQty > 0) {
+          stockDeducted.push({
+            productId: prod.id,
+            qty: deductedQty
+          });
         }
       }
 
@@ -497,7 +512,8 @@
       warnings: finalWarnings,
       editNote: finalEditNote,
       voiceClipId: null,
-      linkedTransactionId: null
+      linkedTransactionId: null,
+      stockDeducted: stockDeducted
     };
 
     savedParsedRefs.add(parsed);
@@ -839,6 +855,124 @@
     };
   }
 
+  function buildReversedIdMap() {
+    var map = {};
+    for (var i = 0; i < state.transactions.length; i++) {
+      var t = state.transactions[i];
+      if (t.type === "reversal" && t.status === "saved" && t.linkedTransactionId) {
+        map[t.linkedTransactionId] = true;
+      }
+    }
+    return map;
+  }
+
+  function findSavedReversalFor(txId) {
+    if (!txId) return null;
+    for (var i = 0; i < state.transactions.length; i++) {
+      var t = state.transactions[i];
+      if (t.type === "reversal" && t.status === "saved" && t.linkedTransactionId === txId) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  function reverseTransaction(txId) {
+    ensureInitialized();
+    if (!global.VV_Proof) {
+      return { ok: false, error: "Proof logic is not loaded." };
+    }
+
+    var orig = findTransactionById(txId);
+    if (!orig) {
+      return { ok: false, error: "Transaction not found." };
+    }
+    if (orig.type === "reversal") {
+      return { ok: false, error: "Reversal entry reverse nahi ho sakti." };
+    }
+    if (orig.status === "reversed" || findSavedReversalFor(orig.id)) {
+      return { ok: false, error: "Entry pehle hi reverse ho chuki hai." };
+    }
+    if (global.VV_Proof.isOpeningEntry(orig)) {
+      return { ok: false, error: "Opening balance entry reverse nahi ho sakti." };
+    }
+
+    var events = getEventsForTxInternal(orig.id);
+    if (!global.VV_Proof.canReverse(orig, events)) {
+      if (orig.type === "correction") {
+        return { ok: false, error: "Correction entry reverse nahi ho sakti." };
+      }
+      return { ok: false, error: "Is entry par verification ya dispute hai, hata nahi sakte." };
+    }
+
+    var hasTrackedItem = false;
+    if (Array.isArray(orig.items)) {
+      for (var i = 0; i < orig.items.length; i++) {
+        if (orig.items[i] && orig.items[i].productId) {
+          hasTrackedItem = true;
+          break;
+        }
+      }
+    }
+    if (hasTrackedItem && !Array.isArray(orig.stockDeducted)) {
+      return { ok: false, error: "Purani entry ka stock restore nahi ho sakta." };
+    }
+
+    var txSnapshot = deepClone(state.transactions);
+    var prodSnapshot = deepClone(state.products);
+
+    if (Array.isArray(orig.stockDeducted)) {
+      for (var s = 0; s < orig.stockDeducted.length; s++) {
+        var dec = orig.stockDeducted[s];
+        if (!dec || !dec.productId || typeof dec.qty !== "number" || !isFinite(dec.qty) || dec.qty <= 0) {
+          continue;
+        }
+        var prod = findProductById(dec.productId);
+        if (prod) {
+          prod.stock = roundNumber(prod.stock + dec.qty);
+        }
+      }
+    }
+
+    var reversedEffect = orig.balanceEffect === 0 ? 0 : roundNumber(-orig.balanceEffect);
+    if (reversedEffect === 0) reversedEffect = 0;
+    var undoText = "Undo: " + orig.id;
+
+    var reversalTx = {
+      id: generateTransactionId(),
+      datetime: new Date().toISOString(),
+      type: "reversal",
+      customerId: orig.customerId,
+      items: [],
+      totalAmount: orig.totalAmount,
+      cashAmount: 0,
+      creditAmount: 0,
+      balanceEffect: reversedEffect,
+      status: "saved",
+      proofStatus: "pending",
+      transcript: undoText,
+      utterances: [undoText],
+      warnings: [],
+      editNote: null,
+      voiceClipId: null,
+      linkedTransactionId: orig.id,
+      stockDeducted: []
+    };
+
+    state.transactions.push(reversalTx);
+    if (!persistStateChecked()) {
+      state.transactions = txSnapshot;
+      state.products = prodSnapshot;
+      persistStateChecked();
+      return { ok: false, error: "Entry reverse nahi ho saki." };
+    }
+
+    return {
+      ok: true,
+      transaction: deepFreeze(deepClone(reversalTx))
+    };
+  }
+
   global.VV_Store = {
     init: init,
     resetDemoData: resetDemoData,
@@ -852,6 +986,7 @@
     addProofEvent: addProofEvent,
     getProofEvents: getProofEvents,
     getProofStatus: getProofStatus,
-    addCorrection: addCorrection
+    addCorrection: addCorrection,
+    reverseTransaction: reverseTransaction
   };
 })(window);

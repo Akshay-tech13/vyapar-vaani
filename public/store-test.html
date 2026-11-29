@@ -845,6 +845,170 @@
               Storage.prototype.setItem = origSetItem;
             }
           }
+        },
+        {
+          id: "U1",
+          section: "Reversal",
+          desc: "Reversing udhaar creates linked reversal, restores balance and stockDeducted (clamped stock restores only deducted qty), original money fields unchanged",
+          run: function () {
+            var sureshBefore = findCustomer("Suresh Gupta").balance;
+            var cheeniBefore = findProduct("Cheeni").stock;
+            var telBefore = findProduct("Tel").stock;
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            assertEq(saved.ok, true, "udhaar saved");
+            var origTx = saved.transaction;
+            var origJson = JSON.stringify({
+              totalAmount: origTx.totalAmount,
+              cashAmount: origTx.cashAmount,
+              creditAmount: origTx.creditAmount,
+              balanceEffect: origTx.balanceEffect
+            });
+
+            var rev = window.VV_Store.reverseTransaction(origTx.id);
+            assertEq(rev.ok, true, "reverseTransaction ok");
+            assertEq(rev.transaction.type, "reversal", "reversal type");
+            assertEq(rev.transaction.linkedTransactionId, origTx.id, "linkedTransactionId");
+            assertEq(rev.transaction.balanceEffect, -350, "negated balanceEffect");
+            assertEq(findCustomer("Suresh Gupta").balance, sureshBefore, "Suresh balance restored");
+            assertEq(findProduct("Cheeni").stock, cheeniBefore, "Cheeni stock restored");
+            assertEq(findProduct("Tel").stock, telBefore, "Tel stock restored");
+
+            var allTxs = window.VV_Store.getTransactions();
+            var origAfter = null;
+            for (var i = 0; i < allTxs.length; i++) {
+              if (allTxs[i].id === origTx.id) origAfter = allTxs[i];
+            }
+            assert(origAfter !== null, "original tx present");
+            assertEq(origAfter.status, "reversed", "original derived status is reversed");
+            assertEq(
+              JSON.stringify({
+                totalAmount: origAfter.totalAmount,
+                cashAmount: origAfter.cashAmount,
+                creditAmount: origAfter.creditAmount,
+                balanceEffect: origAfter.balanceEffect
+              }),
+              origJson,
+              "original money fields unchanged"
+            );
+
+            // Clamped stock: Dal starts at 6; selling 16 clamps at 0 (deducts 6) -> reversal restores only 6
+            var dalBefore = findProduct("Dal").stock;
+            var clampCmd = "Sunita ko " + (dalBefore + 10) + " kilo dal udhaar";
+            var clampSaved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(clampCmd)), frozenClone([clampCmd]));
+            assertEq(clampSaved.ok, true, "clamped udhaar saved");
+            assertEq(findProduct("Dal").stock, 0, "Dal clamped at 0");
+            assertEq(clampSaved.transaction.stockDeducted[0].qty, dalBefore, "stockDeducted recorded actual qty");
+
+            var clampRev = window.VV_Store.reverseTransaction(clampSaved.transaction.id);
+            assertEq(clampRev.ok, true, "clamped reversal ok");
+            assertEq(findProduct("Dal").stock, dalBefore, "Dal restored only by deducted qty");
+            assertEq(findCustomer("Sunita Devi").balance, 0, "Sunita balance restored");
+          }
+        },
+        {
+          id: "U2",
+          section: "Reversal Guards",
+          desc: "Reversal refused for entry with proof event, correction, opening entry, and already-reversed entry; nothing written",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var txId = saved.transaction.id;
+            assertEq(window.VV_Store.addProofEvent(txId, "customer_disputed", "Galat").ok, true, "disputed");
+            var corr = window.VV_Store.addCorrection(txId, frozenClone({ correctedAmount: 200, reason: "Rate check" }));
+            assertEq(corr.ok, true, "correction created");
+
+            var countBefore = window.VV_Store.getTransactions().length;
+            var balBefore = findCustomer("Suresh Gupta").balance;
+
+            assertEq(window.VV_Store.reverseTransaction(txId).ok, false, "refuse entry with proof events");
+            assertEq(window.VV_Store.reverseTransaction(corr.transaction.id).ok, false, "refuse correction");
+            assertEq(window.VV_Store.reverseTransaction("tx_seed_1").ok, false, "refuse opening entry");
+
+            var cmd2 = "Mohan ko 180 ka maal, 100 nakad, 80 udhaar";
+            var saved2 = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd2)), frozenClone([cmd2]));
+            assertEq(window.VV_Store.reverseTransaction(saved2.transaction.id).ok, true, "first reversal ok");
+            var countAfterFirst = window.VV_Store.getTransactions().length;
+            assertEq(window.VV_Store.reverseTransaction(saved2.transaction.id).ok, false, "refuse already-reversed");
+
+            assertEq(window.VV_Store.getTransactions().length, countAfterFirst, "no extra tx written");
+            assert(countAfterFirst === countBefore + 2, "only saved2 + its single reversal added");
+            assertEq(findCustomer("Suresh Gupta").balance, balBefore, "Suresh balance untouched");
+          }
+        },
+        {
+          id: "U3",
+          section: "Reversal",
+          desc: "Reversing a payment raises customer balance back by the paid amount",
+          run: function () {
+            var sureshBefore = findCustomer("Suresh Gupta").balance;
+            var payCmd = "Suresh ne 200 rupaye diye";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(payCmd)), frozenClone([payCmd]));
+            assertEq(saved.ok, true, "payment saved");
+            assertEq(findCustomer("Suresh Gupta").balance, sureshBefore - 200, "balance lowered by 200");
+
+            var rev = window.VV_Store.reverseTransaction(saved.transaction.id);
+            assertEq(rev.ok, true, "payment reversal ok");
+            assertEq(rev.transaction.balanceEffect, 200, "reversal balanceEffect +200");
+            assertEq(findCustomer("Suresh Gupta").balance, sureshBefore, "balance raised back by 200");
+          }
+        },
+        {
+          id: "U4",
+          section: "Reversal Persistence",
+          desc: "Reversal row and reversed state persist across reload (init)",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            var rev = window.VV_Store.reverseTransaction(saved.transaction.id);
+            assertEq(rev.ok, true, "reversal ok");
+
+            window.VV_Store.init();
+
+            assertEq(findCustomer("Suresh Gupta").balance, 500, "Suresh balance persisted at 500");
+            assertEq(findProduct("Cheeni").stock, 25, "Cheeni stock persisted at 25");
+            var txs = window.VV_Store.getTransactions();
+            var origAfter = null;
+            var revAfter = null;
+            for (var i = 0; i < txs.length; i++) {
+              if (txs[i].id === saved.transaction.id) origAfter = txs[i];
+              if (txs[i].id === rev.transaction.id) revAfter = txs[i];
+            }
+            assert(origAfter !== null && revAfter !== null, "both original and reversal persisted");
+            assertEq(origAfter.status, "reversed", "reversed status persisted");
+            assertEq(revAfter.type, "reversal", "reversal type persisted");
+            assertEq(revAfter.linkedTransactionId, saved.transaction.id, "linkedTransactionId persisted");
+          }
+        },
+        {
+          id: "U5",
+          section: "Reversal Guards",
+          desc: "Old entry with tracked items but missing stockDeducted is refused with exact message and writes nothing",
+          run: function () {
+            var cmd = "Suresh ko 2 kilo cheeni aur 1 litre tel diye, 350 rupaye udhaar";
+            var saved = window.VV_Store.saveConfirmed(frozenClone(parseWithContext(cmd)), frozenClone([cmd]));
+            assertEq(saved.ok, true, "udhaar saved");
+
+            var raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+            for (var i = 0; i < raw.transactions.length; i++) {
+              if (raw.transactions[i].id === saved.transaction.id) {
+                delete raw.transactions[i].stockDeducted;
+              }
+            }
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(raw));
+            window.VV_Store.init();
+
+            var countBefore = window.VV_Store.getTransactions().length;
+            var balBefore = findCustomer("Suresh Gupta").balance;
+            var stockBefore = findProduct("Cheeni").stock;
+
+            var rev = window.VV_Store.reverseTransaction(saved.transaction.id);
+            assertEq(rev.ok, false, "refused missing stockDeducted");
+            assertEq(rev.error, "Purani entry ka stock restore nahi ho sakta.", "exact refusal message");
+            assertEq(window.VV_Store.getTransactions().length, countBefore, "no reversal written");
+            assertEq(findCustomer("Suresh Gupta").balance, balBefore, "balance unchanged");
+            assertEq(findProduct("Cheeni").stock, stockBefore, "stock unchanged");
+          }
         }
       ];
 

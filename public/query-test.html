@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Query Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Query Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="query-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepClone(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        if (obj instanceof Date) return new Date(obj.getTime());
+        if (Array.isArray(obj)) {
+          var arr = [];
+          for (var i = 0; i < obj.length; i++) arr.push(deepClone(obj[i]));
+          return arr;
+        }
+        var copy = {};
+        var keys = Object.keys(obj);
+        for (var k = 0; k < keys.length; k++) copy[keys[k]] = deepClone(obj[keys[k]]);
+        return copy;
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) deepFreeze(obj[keys[i]]);
+        return obj;
+      }
+
+      function frozenFixture(obj) {
+        return deepFreeze(deepClone(obj));
+      }
+
+      function localIso(year, month1, day, hour, minute) {
+        return new Date(year, month1 - 1, day, hour || 10, minute || 0, 0, 0).toISOString();
+      }
+
+      function makeTx(overrides) {
+        var base = {
+          id: "tx_1",
+          datetime: localIso(2026, 11, 29, 10, 0),
+          type: "udhaar",
+          customerId: "c1",
+          items: [],
+          totalAmount: 100,
+          cashAmount: 0,
+          creditAmount: 100,
+          balanceEffect: 100,
+          status: "saved",
+          transcript: "Sample entry",
+          utterances: ["Sample entry"],
+          warnings: [],
+          editNote: null,
+          linkedTransactionId: null
+        };
+        if (overrides) {
+          var keys = Object.keys(overrides);
+          for (var i = 0; i < keys.length; i++) base[keys[i]] = overrides[keys[i]];
+        }
+        return base;
+      }
+
+      function makeProduct(overrides) {
+        var base = {
+          id: "p1",
+          name: "Aata",
+          unit: "packet",
+          price: 40,
+          stock: 20,
+          reorderLevel: 8
+        };
+        if (overrides) {
+          var keys = Object.keys(overrides);
+          for (var i = 0; i < keys.length; i++) base[keys[i]] = overrides[keys[i]];
+        }
+        return base;
+      }
+
+      function makeCustomer(id, name, balance) {
+        return { id: id, name: name, balance: balance };
+      }
+
+      var TESTS = [
+        {
+          id: "R1",
+          section: "Balance Answer",
+          desc: "balanceAnswer for positive, zero, and negative balances",
+          run: function () {
+            assertEq(
+              window.VV_Query.balanceAnswer("Suresh Gupta", 500),
+              "Suresh Gupta ka ₹500 udhaar baaki hai.",
+              "positive balance"
+            );
+            assertEq(
+              window.VV_Query.balanceAnswer("Sunita Devi", 0),
+              "Sunita Devi ka koi udhaar baaki nahi hai.",
+              "zero balance"
+            );
+            assertEq(
+              window.VV_Query.balanceAnswer("Mohan Lal", -150.5),
+              "Mohan Lal ne ₹150.5 advance diya hai.",
+              "negative balance"
+            );
+          }
+        },
+        {
+          id: "R2",
+          section: "Stock Answer",
+          desc: "stockAnswer for normal stock, low stock (<= reorderLevel), and missing product",
+          run: function () {
+            var normal = frozenFixture(makeProduct({ name: "Aata", stock: 30, unit: "packet", reorderLevel: 8 }));
+            var low = frozenFixture(makeProduct({ name: "Dal", stock: 5, unit: "kg", reorderLevel: 5 }));
+            assertEq(
+              window.VV_Query.stockAnswer(normal),
+              "Aata ka stock 30 packet bacha hai.",
+              "normal stock"
+            );
+            assertEq(
+              window.VV_Query.stockAnswer(low),
+              "Dal ka stock 5 kg bacha hai. Stock kam hai.",
+              "low stock at reorderLevel"
+            );
+            assertEq(
+              window.VV_Query.stockAnswer(null),
+              "Ye item stock me track nahi hai.",
+              "missing product"
+            );
+          }
+        },
+        {
+          id: "R3",
+          section: "Day Summary",
+          desc: "summaryFor counts only today's effective entries",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t_yday", datetime: localIso(2026, 11, 28, 12, 0), type: "udhaar", totalAmount: 900, creditAmount: 900, balanceEffect: 900 }),
+              makeTx({ id: "t_sale", datetime: localIso(2026, 11, 29, 9, 0), type: "sale", customerId: null, totalAmount: 480, cashAmount: 480, creditAmount: 0, balanceEffect: 0 }),
+              makeTx({ id: "t_udhaar", datetime: localIso(2026, 11, 29, 11, 0), type: "udhaar", totalAmount: 350, cashAmount: 0, creditAmount: 350, balanceEffect: 350 }),
+              makeTx({ id: "t_pay", datetime: localIso(2026, 11, 29, 13, 0), type: "payment", totalAmount: 200, cashAmount: 0, creditAmount: 0, balanceEffect: -200 })
+            ]);
+            var prods = frozenFixture([makeProduct({ name: "Aata", stock: 18, reorderLevel: 8 })]);
+            var res = window.VV_Query.summaryFor(txs, prods, now, frozenFixture([]));
+            assertEq(res.cashSales, 480, "cashSales");
+            assertEq(res.udhaar, 350, "udhaar");
+            assertEq(res.payments, 200, "payments");
+            assertEq(res.text, "Aaj ka summary: sale ₹480, udhaar ₹350, payment ₹200.", "summary text");
+          }
+        },
+        {
+          id: "R4",
+          section: "Day Summary",
+          desc: "summaryFor excludes reversed entries, reversal rows, drafts, and targets of reversal rows",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t_kept", datetime: localIso(2026, 11, 29, 9, 0), type: "sale", customerId: null, totalAmount: 100, cashAmount: 100, creditAmount: 0, balanceEffect: 0 }),
+              makeTx({ id: "t_rev_status", datetime: localIso(2026, 11, 29, 9, 30), type: "udhaar", totalAmount: 250, creditAmount: 250, balanceEffect: 250, status: "reversed" }),
+              makeTx({ id: "t_draft", datetime: localIso(2026, 11, 29, 10, 0), type: "udhaar", totalAmount: 300, creditAmount: 300, balanceEffect: 300, status: "draft" }),
+              makeTx({ id: "t_target", datetime: localIso(2026, 11, 29, 11, 0), type: "udhaar", totalAmount: 400, creditAmount: 400, balanceEffect: 400, status: "saved" }),
+              makeTx({ id: "t_rev_row", datetime: localIso(2026, 11, 29, 11, 5), type: "reversal", totalAmount: 400, cashAmount: 0, creditAmount: 0, balanceEffect: -400, linkedTransactionId: "t_target" })
+            ]);
+            var res = window.VV_Query.summaryFor(txs, frozenFixture([]), now, frozenFixture([]));
+            assertEq(res.cashSales, 100, "only t_kept cashSales");
+            assertEq(res.udhaar, 0, "excluded udhaar entries");
+            assertEq(res.payments, 0, "payments 0");
+            assertEq(res.text, "Aaj ka summary: sale ₹100, udhaar ₹0, payment ₹0.", "exact summary text");
+          }
+        },
+        {
+          id: "R5",
+          section: "Day Summary",
+          desc: "summaryFor excludes opening entries even if dated today",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "tx_seed_1", datetime: localIso(2026, 11, 29, 8, 0), type: "udhaar", totalAmount: 500, creditAmount: 500, balanceEffect: 500, transcript: "Opening balance (demo data)", utterances: ["Opening balance (demo data)"] }),
+              makeTx({ id: "t_custom_open", datetime: localIso(2026, 11, 29, 8, 5), type: "udhaar", totalAmount: 300, creditAmount: 300, balanceEffect: 300, transcript: "Opening balance (demo data)", utterances: ["Opening balance (demo data)"] }),
+              makeTx({ id: "t_real", datetime: localIso(2026, 11, 29, 12, 0), type: "payment", totalAmount: 150, cashAmount: 0, creditAmount: 0, balanceEffect: -150 })
+            ]);
+            var res = window.VV_Query.summaryFor(txs, frozenFixture([]), now, frozenFixture([]));
+            assertEq(res.udhaar, 0, "opening udhaar excluded");
+            assertEq(res.payments, 150, "real payment counted");
+            assertEq(res.text, "Aaj ka summary: sale ₹0, udhaar ₹0, payment ₹150.", "summary excludes opening");
+          }
+        },
+        {
+          id: "R6",
+          section: "Day Summary",
+          desc: "summaryFor computes correctionNet and includes Correction line only when non-zero",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var withCorr = frozenFixture([
+              makeTx({ id: "t_u", datetime: localIso(2026, 11, 29, 10, 0), type: "udhaar", totalAmount: 350, creditAmount: 350, balanceEffect: 350 }),
+              makeTx({ id: "t_c", datetime: localIso(2026, 11, 29, 10, 30), type: "correction", totalAmount: 150, cashAmount: 0, creditAmount: 0, balanceEffect: -150, linkedTransactionId: "t_u" })
+            ]);
+            var resNonZero = window.VV_Query.summaryFor(withCorr, frozenFixture([]), now, frozenFixture([]));
+            assertEq(resNonZero.correctionNet, -150, "correctionNet -150");
+            assert(resNonZero.text.indexOf(" Correction: ₹-150.") !== -1, "correction line present");
+
+            var cancelingCorr = frozenFixture([
+              makeTx({ id: "t_u", datetime: localIso(2026, 11, 29, 10, 0), type: "udhaar", totalAmount: 350, creditAmount: 350, balanceEffect: 350 }),
+              makeTx({ id: "t_c1", datetime: localIso(2026, 11, 29, 10, 20), type: "correction", totalAmount: 50, cashAmount: 0, creditAmount: 0, balanceEffect: -50 }),
+              makeTx({ id: "t_c2", datetime: localIso(2026, 11, 29, 10, 30), type: "correction", totalAmount: 50, cashAmount: 0, creditAmount: 0, balanceEffect: 50 })
+            ]);
+            var resZero = window.VV_Query.summaryFor(cancelingCorr, frozenFixture([]), now, frozenFixture([]));
+            assertEq(resZero.correctionNet, 0, "correctionNet 0");
+            assertEq(resZero.text.indexOf("Correction:"), -1, "correction line absent when 0");
+          }
+        },
+        {
+          id: "R7",
+          section: "Day Summary",
+          desc: "summaryFor disputedCount and lowStock lines only when needed; split udhaar splits cashSales and udhaar",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t_split", datetime: localIso(2026, 11, 29, 11, 0), type: "udhaar", totalAmount: 180, cashAmount: 100, creditAmount: 80, balanceEffect: 80 }),
+              makeTx({ id: "t_disp", datetime: localIso(2026, 11, 29, 12, 0), type: "udhaar", totalAmount: 200, cashAmount: 0, creditAmount: 200, balanceEffect: 200 })
+            ]);
+            var prods = frozenFixture([
+              makeProduct({ id: "p1", name: "Cheeni", stock: 2, reorderLevel: 5 }),
+              makeProduct({ id: "p2", name: "Tel", stock: 3, reorderLevel: 3 }),
+              makeProduct({ id: "p3", name: "Aata", stock: 20, reorderLevel: 8 })
+            ]);
+            var disputedSet = new Set(["t_disp"]);
+            var res = window.VV_Query.summaryFor(txs, prods, now, disputedSet);
+            assertEq(res.cashSales, 100, "split cash part in cashSales");
+            assertEq(res.udhaar, 280, "split credit part + second udhaar");
+            assertEq(res.disputedCount, 1, "disputedCount 1");
+            assertEq(res.lowStock.join(","), "Cheeni,Tel", "lowStock names");
+            assertEq(
+              res.text,
+              "Aaj ka summary: sale ₹100, udhaar ₹280, payment ₹0. Dispute me 1 entry. Kam stock: Cheeni, Tel.",
+              "full text with dispute and low stock"
+            );
+
+            var cleanRes = window.VV_Query.summaryFor(
+              frozenFixture([txs[0]]),
+              frozenFixture([prods[2]]),
+              now,
+              frozenFixture([])
+            );
+            assertEq(cleanRes.disputedCount, 0, "disputedCount 0");
+            assertEq(cleanRes.lowStock.length, 0, "lowStock empty");
+            assertEq(cleanRes.text.indexOf("Dispute me"), -1, "no dispute line");
+            assertEq(cleanRes.text.indexOf("Kam stock:"), -1, "no kam stock line");
+          }
+        },
+        {
+          id: "R8",
+          section: "Day Summary",
+          desc: "summaryFor with no entries today returns 'Aaj abhi koi entry nahi hai.' (and Kam stock if any)",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var oldOnly = frozenFixture([
+              makeTx({ id: "t_old", datetime: localIso(2026, 11, 20, 10, 0), type: "udhaar", totalAmount: 500, creditAmount: 500, balanceEffect: 500 })
+            ]);
+            var normalProds = frozenFixture([makeProduct({ name: "Aata", stock: 20, reorderLevel: 8 })]);
+            var resEmpty = window.VV_Query.summaryFor(oldOnly, normalProds, now, frozenFixture([]));
+            assertEq(resEmpty.text, "Aaj abhi koi entry nahi hai.", "empty day text");
+
+            var lowProds = frozenFixture([makeProduct({ name: "Dal", stock: 4, reorderLevel: 5 })]);
+            var resWithLow = window.VV_Query.summaryFor(oldOnly, lowProds, now, frozenFixture([]));
+            assertEq(resWithLow.text, "Aaj abhi koi entry nahi hai. Kam stock: Dal.", "empty day + low stock");
+          }
+        },
+        {
+          id: "R9",
+          section: "Formatting & Rounding",
+          desc: "Amounts round to 2 decimals (0.1 + 0.2 -> 0.3), whole numbers omit decimals, no commas, never -0",
+          run: function () {
+            assertEq(window.VV_Query.formatAmount(0.1 + 0.2), "0.3", "0.1 + 0.2");
+            assertEq(window.VV_Query.formatAmount(12000), "12000", "no commas");
+            assertEq(window.VV_Query.formatAmount(15.00), "15", "whole without decimals");
+            assertEq(window.VV_Query.formatAmount(-0), "0", "negative zero");
+            assertEq(window.VV_Query.formatAmount(-0.001), "0", "rounds to 0 without -0");
+            assertEq(window.VV_Query.balanceAnswer("Test", -0), "Test ka koi udhaar baaki nahi hai.", "balanceAnswer -0");
+
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t1", datetime: localIso(2026, 11, 29, 10, 0), type: "sale", customerId: null, totalAmount: 0.1, cashAmount: 0.1, creditAmount: 0, balanceEffect: 0 }),
+              makeTx({ id: "t2", datetime: localIso(2026, 11, 29, 10, 5), type: "sale", customerId: null, totalAmount: 0.2, cashAmount: 0.2, creditAmount: 0, balanceEffect: 0 }),
+              makeTx({ id: "t3", datetime: localIso(2026, 11, 29, 10, 10), type: "correction", totalAmount: 0.001, cashAmount: 0, creditAmount: 0, balanceEffect: -0.001 })
+            ]);
+            var sumRes = window.VV_Query.summaryFor(txs, frozenFixture([]), now, frozenFixture([]));
+            assertEq(sumRes.cashSales, 0.3, "summary cashSales 0.3");
+            assert(!Object.is(sumRes.correctionNet, -0), "summary correctionNet never -0");
+            assertEq(sumRes.correctionNet, 0, "correctionNet 0");
+          }
+        },
+        {
+          id: "R10",
+          section: "Immutability",
+          desc: "None of VV_Query functions mutate deep-frozen inputs",
+          run: function () {
+            var now = new Date(2026, 10, 29, 16, 0, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t1", datetime: localIso(2026, 11, 29, 9, 0), type: "udhaar", customerId: "c1", totalAmount: 500, creditAmount: 500, balanceEffect: 500 }),
+              makeTx({ id: "t2", datetime: localIso(2026, 11, 29, 10, 0), type: "payment", customerId: "c1", totalAmount: 200, cashAmount: 0, creditAmount: 0, balanceEffect: -200 })
+            ]);
+            var custs = frozenFixture([makeCustomer("c1", "Suresh", 300)]);
+            var prods = frozenFixture([makeProduct({ id: "p1", name: "Dal", stock: 4, reorderLevel: 5 })]);
+            var disputed = frozenFixture(["t1"]);
+            var eventsMap = frozenFixture({ t1: [{ id: "ev_1", type: "customer_disputed" }], t2: [] });
+
+            var txsSnap = JSON.stringify(txs);
+            var custsSnap = JSON.stringify(custs);
+            var prodsSnap = JSON.stringify(prods);
+
+            window.VV_Query.isOpeningEntry(txs[0]);
+            var eff = window.VV_Query.effective(txs);
+            assertEq(eff.length, 2, "effective count");
+            window.VV_Query.formatAmount(123.456);
+            window.VV_Query.balanceAnswer("Suresh", 300);
+            window.VV_Query.stockAnswer(prods[0]);
+            window.VV_Query.summaryFor(txs, prods, now, disputed);
+            window.VV_Query.collectionsFor(txs, custs, now, disputed, 5);
+            window.VV_Query.undoTarget(txs, eventsMap);
+
+            assertEq(JSON.stringify(txs), txsSnap, "txs unmutated");
+            assertEq(JSON.stringify(custs), custsSnap, "custs unmutated");
+            assertEq(JSON.stringify(prods), prodsSnap, "prods unmutated");
+          }
+        },
+        {
+          id: "R11",
+          section: "Collections",
+          desc: "collectionsFor FIFO since (500, 300, payment 600 -> day 3), oldest first, limit 5 & more=1",
+          run: function () {
+            var now = new Date(2026, 10, 29, 12, 0, 0);
+            var day1 = localIso(2026, 11, 20, 10, 0);
+            var day3 = localIso(2026, 11, 22, 10, 0);
+            var day4 = localIso(2026, 11, 23, 10, 0);
+
+            var fifoTxs = frozenFixture([
+              makeTx({ id: "f1", customerId: "c1", datetime: day1, type: "udhaar", totalAmount: 500, creditAmount: 500, balanceEffect: 500 }),
+              makeTx({ id: "f2", customerId: "c1", datetime: day3, type: "udhaar", totalAmount: 300, creditAmount: 300, balanceEffect: 300 }),
+              makeTx({ id: "f3", customerId: "c1", datetime: day4, type: "payment", totalAmount: 600, cashAmount: 0, creditAmount: 0, balanceEffect: -600 })
+            ]);
+            var fifoRes = window.VV_Query.collectionsFor(
+              fifoTxs,
+              frozenFixture([makeCustomer("c1", "Suresh", 200)]),
+              now,
+              frozenFixture([]),
+              5
+            );
+            assertEq(fifoRes.rows.length, 1, "1 pending row");
+            assertEq(fifoRes.rows[0].since, day3, "since is day 3 charge");
+            assertEq(fifoRes.rows[0].days, 7, "7 whole days from Nov 22 to Nov 29");
+            assertEq(fifoRes.more, 0, "more is 0");
+            assertEq(fifoRes.text.indexOf("customers pending hain"), -1, "no more line when <= 5");
+
+            // 6 pending customers with limit 5
+            var sixTxs = frozenFixture([
+              makeTx({ id: "s1", customerId: "c1", datetime: localIso(2026, 11, 25, 10, 0), balanceEffect: 100 }),
+              makeTx({ id: "s2", customerId: "c2", datetime: localIso(2026, 11, 21, 10, 0), balanceEffect: 200 }),
+              makeTx({ id: "s3", customerId: "c3", datetime: localIso(2026, 11, 24, 10, 0), balanceEffect: 300 }),
+              makeTx({ id: "s4", customerId: "c4", datetime: localIso(2026, 11, 22, 10, 0), balanceEffect: 400 }),
+              makeTx({ id: "s5", customerId: "c5", datetime: localIso(2026, 11, 26, 10, 0), balanceEffect: 500 }),
+              makeTx({ id: "s6", customerId: "c6", datetime: localIso(2026, 11, 23, 10, 0), balanceEffect: 600 })
+            ]);
+            var sixCusts = frozenFixture([
+              makeCustomer("c1", "A", 100),
+              makeCustomer("c2", "B", 200),
+              makeCustomer("c3", "C", 300),
+              makeCustomer("c4", "D", 400),
+              makeCustomer("c5", "E", 500),
+              makeCustomer("c6", "F", 600)
+            ]);
+            var limitRes = window.VV_Query.collectionsFor(sixTxs, sixCusts, now, frozenFixture([]), 5);
+            assertEq(limitRes.rows.length, 5, "limit 5 rows");
+            assertEq(limitRes.more, 1, "more = 1");
+            assertEq(limitRes.rows[0].customerId, "c2", "oldest first (Nov 21)");
+            assertEq(limitRes.rows[1].customerId, "c4", "second oldest (Nov 22)");
+            assertEq(limitRes.rows[2].customerId, "c6", "third oldest (Nov 23)");
+            assertEq(limitRes.rows[3].customerId, "c3", "fourth oldest (Nov 24)");
+            assertEq(limitRes.rows[4].customerId, "c1", "fifth oldest (Nov 25)");
+            assert(limitRes.text.indexOf("Aur 1 customers pending hain.") !== -1, "more line present");
+          }
+        },
+        {
+          id: "R12",
+          section: "Collections",
+          desc: "collectionsFor excludes <=0 balance, sets disputed flag, uses customer.balance, ignores reversed entries in since",
+          run: function () {
+            var now = new Date(2026, 10, 29, 12, 0, 0);
+            var dOld = localIso(2026, 11, 10, 10, 0);
+            var dNew = localIso(2026, 11, 27, 10, 0);
+            var txs = frozenFixture([
+              makeTx({ id: "t_rev_target", customerId: "c1", datetime: dOld, type: "udhaar", totalAmount: 500, creditAmount: 500, balanceEffect: 500 }),
+              makeTx({ id: "t_rev_row", customerId: "c1", datetime: localIso(2026, 11, 11, 10, 0), type: "reversal", totalAmount: 500, cashAmount: 0, creditAmount: 0, balanceEffect: -500, linkedTransactionId: "t_rev_target" }),
+              makeTx({ id: "t_real_c1", customerId: "c1", datetime: dNew, type: "udhaar", totalAmount: 350, creditAmount: 350, balanceEffect: 350 }),
+              makeTx({ id: "t_zero", customerId: "c2", datetime: dOld, type: "udhaar", totalAmount: 100, creditAmount: 100, balanceEffect: 100 }),
+              makeTx({ id: "t_adv", customerId: "c3", datetime: dOld, type: "payment", totalAmount: 100, cashAmount: 0, creditAmount: 0, balanceEffect: -100 })
+            ]);
+            // Intentionally pass c1.balance = 999 (different from tx sum) to verify customer.balance is used directly
+            var custs = frozenFixture([
+              makeCustomer("c1", "Suresh", 999),
+              makeCustomer("c2", "Zero", 0),
+              makeCustomer("c3", "Advance", -100)
+            ]);
+            var res = window.VV_Query.collectionsFor(txs, custs, now, frozenFixture(["t_real_c1"]), 5);
+            assertEq(res.rows.length, 1, "only c1 pending");
+            assertEq(res.rows[0].customerId, "c1", "c1 row");
+            assertEq(res.rows[0].balance, 999, "uses customer.balance passed in");
+            assertEq(res.rows[0].disputed, true, "disputed flag set");
+            assertEq(res.rows[0].since, dNew, "reversed entry does not affect since");
+            assertEq(res.rows[0].days, 2, "2 days from Nov 27 to Nov 29");
+
+            var emptyRes = window.VV_Query.collectionsFor(
+              txs,
+              frozenFixture([makeCustomer("c2", "Zero", 0), makeCustomer("c3", "Advance", -50)]),
+              now,
+              frozenFixture([]),
+              5
+            );
+            assertEq(emptyRes.rows.length, 0, "no pending rows");
+            assertEq(emptyRes.text, "Abhi kisi ka udhaar baaki nahi hai.", "empty text");
+          }
+        },
+        {
+          id: "R13",
+          section: "Undo Target",
+          desc: "undoTarget picks last eligible entry, refuses correction/proof-event entries, reports none left, never skips back",
+          run: function () {
+            var opening = makeTx({ id: "tx_seed_1", transcript: "Opening balance (demo data)", utterances: ["Opening balance (demo data)"] });
+            var eligible1 = makeTx({ id: "tx_e1", type: "udhaar", totalAmount: 200 });
+            var eligible2 = makeTx({ id: "tx_e2", type: "payment", totalAmount: 100 });
+            var corr = makeTx({ id: "tx_corr", type: "correction", totalAmount: 50, balanceEffect: -50 });
+
+            // Only opening -> none left
+            var resNone = window.VV_Query.undoTarget(frozenFixture([opening]), frozenFixture({}));
+            assertEq(resNone.ok, false, "only opening not ok");
+            assertEq(resNone.tx, null, "tx null");
+            assertEq(resNone.message, "Abhi hatane layak koi entry nahi hai.", "none left msg");
+
+            // Last is eligible2 -> picks eligible2
+            var resPick = window.VV_Query.undoTarget(
+              frozenFixture([opening, eligible1, eligible2]),
+              frozenFixture({ tx_e1: [{ id: "ev_1", type: "customer_confirmed" }], tx_e2: [] })
+            );
+            assertEq(resPick.ok, true, "last eligible ok");
+            assertEq(resPick.tx.id, "tx_e2", "picked last eligible");
+
+            // Last has proof events, older does not -> refuses and NEVER skips back to eligible1
+            var resEv = window.VV_Query.undoTarget(
+              frozenFixture([opening, eligible1, eligible2]),
+              frozenFixture({ tx_e1: [], tx_e2: [{ id: "ev_1", type: "customer_disputed" }] })
+            );
+            assertEq(resEv.ok, false, "refuses entry with proof event");
+            assertEq(resEv.tx.id, "tx_e2", "points to last entry, did not skip back");
+            assertEq(resEv.message, "Is entry par verification ya dispute hai, hata nahi sakte.", "proof refusal msg");
+
+            // Last is correction -> refuses and NEVER skips back
+            var resCorr = window.VV_Query.undoTarget(
+              frozenFixture([opening, eligible1, corr]),
+              frozenFixture({ tx_e1: [], tx_corr: [] })
+            );
+            assertEq(resCorr.ok, false, "refuses correction");
+            assertEq(resCorr.tx.id, "tx_corr", "points to correction, did not skip back");
+            assertEq(resCorr.message, "Pichhli entry correction hai, hata nahi sakte.", "correction refusal msg");
+          }
+        },
+        {
+          id: "R14",
+          section: "Undo & Effective",
+          desc: "undoTarget and effective ignore reversal rows and their targets",
+          run: function () {
+            var opening = makeTx({ id: "tx_seed_1", transcript: "Opening balance (demo data)", utterances: ["Opening balance (demo data)"] });
+            var txA = makeTx({ id: "tx_a", type: "udhaar", totalAmount: 300 });
+            var txB = makeTx({ id: "tx_b", type: "payment", totalAmount: 150 });
+            var revB = makeTx({ id: "tx_rev_b", type: "reversal", totalAmount: 150, cashAmount: 0, creditAmount: 0, balanceEffect: 150, linkedTransactionId: "tx_b" });
+
+            var all = frozenFixture([opening, txA, txB, revB]);
+            var eff = window.VV_Query.effective(all);
+            assertEq(eff.length, 2, "only opening and txA are effective");
+            assertEq(eff[0].id, "tx_seed_1", "opening kept in effective");
+            assertEq(eff[1].id, "tx_a", "txA kept in effective");
+
+            var target = window.VV_Query.undoTarget(all, frozenFixture({}));
+            assertEq(target.ok, true, "undoTarget skips reversed pair and finds txA");
+            assertEq(target.tx.id, "tx_a", "txA is now the last effective non-opening entry");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>
