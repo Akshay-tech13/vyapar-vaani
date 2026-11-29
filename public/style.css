@@ -1072,6 +1072,75 @@ select {
   gap: 6px;
 }
 
+.confirm-auto-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.confirm-auto-badges[hidden] {
+  display: none;
+}
+
+.auto-chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.auto-chip-customer {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info);
+}
+
+.auto-chip-item {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-soft);
+}
+
+.confirm-similar-guard {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-similar-guard[hidden] {
+  display: none;
+}
+
+.confirm-similar-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.confirm-similar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.edit-item-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.edit-item-readonly-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .warning-chip {
   display: inline-block;
   padding: 4px 10px;

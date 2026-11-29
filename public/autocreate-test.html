@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Auto-Create Parser Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Auto-Create Parser Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 160px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="parser.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var RAW_CONTEXT = {
+        customers: [
+          { id: "c1", name: "Ramesh Sharma", aliases: ["रमेश शर्मा", "रमेश"] },
+          { id: "c2", name: "Ramesh Verma", aliases: ["रमेश वर्मा", "रमेश"] },
+          { id: "c3", name: "Suresh Gupta", aliases: ["सुरेश गुप्ता", "सुरेश"] },
+          { id: "c4", name: "Mohan Lal", aliases: ["मोहन लाल", "मोहन"] },
+          { id: "c5", name: "Sunita Devi", aliases: ["सुनीता देवी", "सुनीता"] }
+        ],
+        products: [
+          { id: "p1", name: "Cheeni", unit: "kg", price: 50, aliases: ["cheeni", "chini", "sugar", "shakkar", "चीनी"] },
+          { id: "p2", name: "Tel", unit: "litre", price: 250, aliases: ["tel", "oil", "तेल"] },
+          { id: "p3", name: "Aata", unit: "packet", price: 40, aliases: ["aata", "atta", "flour", "आटा"] },
+          { id: "p4", name: "Chawal", unit: "kg", price: 60, aliases: ["chawal", "rice", "चावल"] },
+          { id: "p5", name: "Dal", unit: "kg", price: 120, aliases: ["dal", "daal", "दाल"] },
+          { id: "p6", name: "Chai patti", unit: "packet", price: 30, aliases: ["chai patti", "chai", "tea", "चाय पत्ती", "चाय"] },
+          { id: "p7", name: "Sabun", unit: "piece", price: 35, aliases: ["sabun", "soap", "साबुन"] },
+          { id: "p8", name: "Namak", unit: "packet", price: 20, aliases: ["namak", "salt", "नमक"] }
+        ]
+      };
+
+      function deepClone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      var CONTEXT_SNAPSHOT = JSON.stringify(RAW_CONTEXT);
+      var CTX = deepFreeze(deepClone(RAW_CONTEXT));
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      var TESTS = [
+        {
+          id: "A1",
+          section: "New Customer",
+          desc: "\"Raman ne 80 rupaye diye\": payment, total 80, newCustomerName \"Raman\", needs [], question null",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("Raman ne 80 rupaye diye", CTX);
+            assertEq(r.intent, "payment", "intent");
+            assertEq(r.totalAmount, 80, "totalAmount");
+            assertEq(r.newCustomerName, "Raman", "newCustomerName");
+            assertEq(r.customer.matched, null, "customer.matched");
+            assertEq(r.customer.spokenName, "Raman", "customer.spokenName");
+            assertEq(r.needs.length, 0, "needs empty");
+            assertEq(r.question, null, "question null");
+            assert(r.warnings.indexOf("naya customer") !== -1, "naya customer warning");
+          }
+        },
+        {
+          id: "A2",
+          section: "New Customer",
+          desc: "\"Raman ko 80 ka maal, 50 nakad, 30 udhaar\": cash 50, credit 30, newCustomerName \"Raman\", needs []",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("Raman ko 80 ka maal, 50 nakad, 30 udhaar", CTX);
+            assertEq(r.intent, "udhaar", "intent");
+            assertEq(r.totalAmount, 80, "totalAmount");
+            assertEq(r.cashAmount, 50, "cashAmount");
+            assertEq(r.creditAmount, 30, "creditAmount");
+            assertEq(r.newCustomerName, "Raman", "newCustomerName");
+            assertEq(r.customer.matched, null, "customer.matched");
+            assertEq(r.customer.spokenName, "Raman", "customer.spokenName");
+            assertEq(r.needs.length, 0, "needs empty");
+            assertEq(r.question, null, "question null");
+          }
+        },
+        {
+          id: "A3",
+          section: "New Customer",
+          desc: "\"customer Raman ne 80 ka maal liya, 50 nakad 30 udhaar\": same result as A2",
+          run: function () {
+            var a2 = window.VV_Parser.parseCommand("Raman ko 80 ka maal, 50 nakad, 30 udhaar", CTX);
+            var a3 = window.VV_Parser.parseCommand("customer Raman ne 80 ka maal liya, 50 nakad 30 udhaar", CTX);
+            assertEq(a3.intent, a2.intent, "intent");
+            assertEq(a3.totalAmount, a2.totalAmount, "totalAmount");
+            assertEq(a3.cashAmount, a2.cashAmount, "cashAmount");
+            assertEq(a3.creditAmount, a2.creditAmount, "creditAmount");
+            assertEq(a3.newCustomerName, a2.newCustomerName, "newCustomerName");
+            assertEq(a3.customer.matched, a2.customer.matched, "customer.matched");
+            assertEq(a3.customer.spokenName, a2.customer.spokenName, "customer.spokenName");
+            assertEq(a3.needs.length, 0, "needs empty");
+            assertEq(a3.question, null, "question null");
+          }
+        },
+        {
+          id: "A4",
+          section: "New Customer",
+          desc: "\"रमन को 80 रुपये उधार\": credit 80, newCustomerName set to Devanagari name",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("रमन को 80 रुपये उधार", CTX);
+            assertEq(r.intent, "udhaar", "intent");
+            assertEq(r.creditAmount, 80, "creditAmount");
+            assertEq(r.totalAmount, 80, "totalAmount");
+            assertEq(r.newCustomerName, "रमन", "newCustomerName");
+            assertEq(r.customer.spokenName, "रमन", "spokenName");
+            assertEq(r.needs.length, 0, "needs empty");
+            assertEq(r.question, null, "question null");
+          }
+        },
+        {
+          id: "A5",
+          section: "Existing Customer",
+          desc: "\"Suresh ko 350 rupaye udhaar\": matched Suresh, newCustomerName null",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("Suresh ko 350 rupaye udhaar", CTX);
+            assertEq(r.intent, "udhaar", "intent");
+            assert(r.customer && r.customer.matched, "matched exists");
+            assertEq(r.customer.matched.name, "Suresh Gupta", "matched Suresh Gupta");
+            assertEq(r.newCustomerName, null, "newCustomerName null");
+          }
+        },
+        {
+          id: "A6",
+          section: "Missing Customer",
+          desc: "\"500 rupaye udhaar\": needs customer, newCustomerName null",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("500 rupaye udhaar", CTX);
+            assertEq(r.intent, "udhaar", "intent");
+            assert(r.needs.indexOf("customer") !== -1, "needs customer");
+            assertEq(r.newCustomerName, null, "newCustomerName null");
+          }
+        },
+        {
+          id: "A7",
+          section: "Query Guard",
+          desc: "\"Aata kitna bacha hai?\": newCustomerName null",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("Aata kitna bacha hai?", CTX);
+            assertEq(r.intent, "query_stock", "intent");
+            assertEq(r.newCustomerName, null, "newCustomerName null");
+          }
+        },
+        {
+          id: "A8",
+          section: "New Item",
+          desc: "\"Raman ko 2 litre naya item almond oil rate 450 rupaye litre diye, 300 nakad 600 udhaar\": newProduct Almond Oil, qty 2, amount 900, split 300/600, newCustomerName Raman",
+          run: function () {
+            var r = window.VV_Parser.parseCommand(
+              "Raman ko 2 litre naya item almond oil rate 450 rupaye litre diye, 300 nakad 600 udhaar",
+              CTX
+            );
+            assertEq(r.intent, "udhaar", "intent");
+            assertEq(r.newCustomerName, "Raman", "newCustomerName");
+            assertEq(r.needs.length, 0, "needs empty");
+            assertEq(r.question, null, "question null");
+            assertEq(r.totalAmount, 900, "totalAmount");
+            assertEq(r.cashAmount, 300, "cashAmount");
+            assertEq(r.creditAmount, 600, "creditAmount");
+            assertEq(r.items.length, 1, "items length");
+            var it = r.items[0];
+            assertEq(it.productId, null, "productId null");
+            assertEq(it.qty, 2, "qty");
+            assertEq(it.unit, "litre", "unit");
+            assertEq(it.rate, 450, "rate");
+            assertEq(it.amount, 900, "amount");
+            assert(it.newProduct && typeof it.newProduct === "object", "newProduct present");
+            assertEq(it.newProduct.name, "Almond Oil", "newProduct.name");
+            assertEq(it.newProduct.unit, "litre", "newProduct.unit");
+            assertEq(it.newProduct.price, 450, "newProduct.price");
+            assertEq(it.newProduct.stock, null, "newProduct.stock");
+          }
+        },
+        {
+          id: "A9",
+          section: "New Item Guard",
+          desc: "Without explicit rate (\"Raman ko 2 litre naya item almond oil diye, 300 nakad 600 udhaar\"): no newProduct anywhere",
+          run: function () {
+            var r = window.VV_Parser.parseCommand(
+              "Raman ko 2 litre naya item almond oil diye, 300 nakad 600 udhaar",
+              CTX
+            );
+            for (var i = 0; i < r.items.length; i++) {
+              assert(!r.items[i].newProduct, "no newProduct on item " + i);
+            }
+            assertEq(r.items.length, 0, "no items created without explicit rate");
+          }
+        },
+        {
+          id: "A10",
+          section: "Existing Item",
+          desc: "\"Suresh ko 1 litre oil diye, 250 rupaye udhaar\": item is existing Tel, no newProduct",
+          run: function () {
+            var r = window.VV_Parser.parseCommand("Suresh ko 1 litre oil diye, 250 rupaye udhaar", CTX);
+            assertEq(r.intent, "udhaar", "intent");
+            assertEq(r.newCustomerName, null, "newCustomerName null");
+            assertEq(r.items.length, 1, "items length");
+            assertEq(r.items[0].productId, "p2", "productId p2");
+            assertEq(r.items[0].name, "Tel", "name Tel");
+            assert(!r.items[0].newProduct, "no newProduct");
+          }
+        },
+        {
+          id: "A11",
+          section: "Non-Tx Intents",
+          desc: "\"haan sahi hai\", \"Pichhla entry hatao\", \"Kisse paise maangne hain?\": newCustomerName null",
+          run: function () {
+            var r1 = window.VV_Parser.parseCommand("haan sahi hai", CTX);
+            var r2 = window.VV_Parser.parseCommand("Pichhla entry hatao", CTX);
+            var r3 = window.VV_Parser.parseCommand("Kisse paise maangne hain?", CTX);
+            assertEq(r1.intent, "confirm_yes", "r1 intent");
+            assertEq(r1.newCustomerName, null, "r1 newCustomerName");
+            assertEq(r2.intent, "undo", "r2 intent");
+            assertEq(r2.newCustomerName, null, "r2 newCustomerName");
+            assertEq(r3.intent, "query_collections", "r3 intent");
+            assertEq(r3.newCustomerName, null, "r3 newCustomerName");
+          }
+        },
+        {
+          id: "A12",
+          section: "Contract & Safety",
+          desc: "Every result has newCustomerName key; nothing throws; frozen context is not mutated",
+          run: function () {
+            var inputs = [
+              "",
+              null,
+              "naya item",
+              "customer udhaar ko 100",
+              "Raman ne 80 rupaye diye",
+              "Raman ko 80 ka maal, 50 nakad, 30 udhaar",
+              "customer Raman ne 80 ka maal liya, 50 nakad 30 udhaar",
+              "रमन को 80 रुपये उधार",
+              "Suresh ko 350 rupaye udhaar",
+              "500 rupaye udhaar",
+              "Aata kitna bacha hai?",
+              "Raman ko 2 litre naya item almond oil rate 450 rupaye litre diye, 300 nakad 600 udhaar",
+              "Raman ko 2 litre naya item almond oil diye, 300 nakad 600 udhaar",
+              "Suresh ko 1 litre oil diye, 250 rupaye udhaar",
+              "haan sahi hai",
+              "Pichhla entry hatao",
+              "Kisse paise maangne hain?"
+            ];
+            for (var i = 0; i < inputs.length; i++) {
+              var res = window.VV_Parser.parseCommand(inputs[i], CTX);
+              assert(
+                res && Object.prototype.hasOwnProperty.call(res, "newCustomerName"),
+                "missing newCustomerName key for input #" + i
+              );
+            }
+            assertEq(JSON.stringify(CTX), CONTEXT_SNAPSHOT, "frozen context unmutated");
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

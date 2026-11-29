@@ -166,7 +166,9 @@
     if (!isTx) return false;
     var hasNeeds = Array.isArray(parsed.needs) && parsed.needs.length > 0;
     if (hasNeeds || parsed.question !== null) return false;
-    if (parsed.intent !== "cash_sale" && !(parsed.customer && parsed.customer.matched)) {
+    var hasMatchedCust = Boolean(parsed.customer && parsed.customer.matched);
+    var hasNewCust = typeof parsed.newCustomerName === "string" && parsed.newCustomerName.trim().length > 0;
+    if (parsed.intent !== "cash_sale" && !hasMatchedCust && !hasNewCust) {
       return false;
     }
     return typeof parsed.totalAmount === "number" && parsed.totalAmount > 0;
@@ -816,6 +818,19 @@
     clearIdlePrompt();
     if (!els.confirmCard) return;
     els.confirmCard.hidden = true;
+    if (els.confirmAutoBadges) {
+      els.confirmAutoBadges.innerHTML = "";
+      els.confirmAutoBadges.hidden = true;
+    }
+    if (els.confirmSimilarGuard) {
+      els.confirmSimilarGuard.hidden = true;
+    }
+    if (els.confirmSimilarText) {
+      els.confirmSimilarText.textContent = "";
+    }
+    if (els.confirmSimilarActions) {
+      els.confirmSimilarActions.innerHTML = "";
+    }
     if (els.confirmReadonly) els.confirmReadonly.hidden = false;
     if (els.editModeView) els.editModeView.hidden = true;
     if (els.confirmBtn) els.confirmBtn.disabled = false;
@@ -884,6 +899,100 @@
     }
 
     var items = Array.isArray(draft.items) ? draft.items : [];
+
+    if (els.confirmAutoBadges) {
+      els.confirmAutoBadges.innerHTML = "";
+      var hasNewCustBadge =
+        draft.intent !== "cash_sale" &&
+        !(draft.customer && draft.customer.matched && draft.customer.matched.id) &&
+        typeof draft.newCustomerName === "string" &&
+        draft.newCustomerName.trim();
+      var badgeCount = 0;
+
+      if (hasNewCustBadge) {
+        var newCustChip = document.createElement("span");
+        newCustChip.className = "auto-chip auto-chip-customer";
+        newCustChip.textContent = "Naya customer: " + draft.newCustomerName.trim();
+        els.confirmAutoBadges.appendChild(newCustChip);
+        badgeCount += 1;
+      }
+
+      for (var bi = 0; bi < items.length; bi++) {
+        var bItem = items[bi];
+        if (bItem && bItem.newProduct && typeof bItem.newProduct === "object") {
+          var newItemChip = document.createElement("span");
+          newItemChip.className = "auto-chip auto-chip-item";
+          newItemChip.textContent =
+            "Naya item: " +
+            bItem.newProduct.name +
+            " " +
+            formatRupees(bItem.newProduct.price) +
+            "/" +
+            bItem.newProduct.unit;
+          els.confirmAutoBadges.appendChild(newItemChip);
+          badgeCount += 1;
+        }
+      }
+      els.confirmAutoBadges.hidden = badgeCount === 0;
+    }
+
+    if (els.confirmSimilarGuard && els.confirmSimilarText && els.confirmSimilarActions) {
+      els.confirmSimilarText.textContent = "";
+      els.confirmSimilarActions.innerHTML = "";
+      els.confirmSimilarGuard.hidden = true;
+
+      var newCustForSim =
+        draft.intent !== "cash_sale" &&
+        !(draft.customer && draft.customer.matched && draft.customer.matched.id) &&
+        typeof draft.newCustomerName === "string" &&
+        draft.newCustomerName.trim()
+          ? draft.newCustomerName.trim()
+          : "";
+
+      if (newCustForSim && global.VV_Entity && typeof global.VV_Entity.similarCustomers === "function") {
+        var sims = global.VV_Entity.similarCustomers(newCustForSim, global.VV_Store.getCustomers());
+        if (sims.length > 0) {
+          var simNames = [];
+          for (var si = 0; si < sims.length; si++) {
+            simNames.push(sims[si].name);
+          }
+          els.confirmSimilarText.textContent =
+            "Ye naam " + simNames.join(" / ") + " jaisa hai. Kya inme se kisi ka matlab tha?";
+
+          for (var sj = 0; sj < sims.length; sj++) {
+            (function (simCust) {
+              var simBtn = document.createElement("button");
+              simBtn.type = "button";
+              simBtn.className = "helper-btn similar-cust-btn";
+              simBtn.textContent = simCust.name;
+              simBtn.addEventListener("click", function () {
+                if (isEditMode || isUndoMode) return;
+                clearIdlePrompt();
+                var nextDraft = deepClone(draft);
+                nextDraft.customer = {
+                  matched: { id: simCust.id, name: simCust.name },
+                  candidates: [],
+                  spokenName: simCust.name
+                };
+                nextDraft.newCustomerName = null;
+                if (Array.isArray(nextDraft.warnings)) {
+                  nextDraft.warnings = nextDraft.warnings.filter(function (w) {
+                    return w !== "naya customer";
+                  });
+                }
+                if (!Array.isArray(nextDraft.transcripts) || nextDraft.transcripts.length === 0) {
+                  nextDraft.transcripts = collectedUtterances.slice();
+                }
+                global.VV_Speech.presentDraft(nextDraft);
+              });
+              els.confirmSimilarActions.appendChild(simBtn);
+            })(sims[sj]);
+          }
+          els.confirmSimilarGuard.hidden = false;
+        }
+      }
+    }
+
     els.confirmItems.innerHTML = "";
     if (items.length > 0) {
       els.confirmItems.hidden = false;
@@ -945,10 +1054,16 @@
     els.editError.textContent = message;
   }
 
-  function populateCustomerSelect(selectEl, selectedId, placeholderText) {
+  function populateCustomerSelect(selectEl, selectedId, placeholderText, newCustomerName) {
     if (!selectEl) return;
     var customers = global.VV_Store.getCustomers();
     selectEl.innerHTML = "";
+    if (typeof newCustomerName === "string" && newCustomerName.trim()) {
+      var newOpt = document.createElement("option");
+      newOpt.value = "__NEW__";
+      newOpt.textContent = "Naya: " + newCustomerName.trim();
+      selectEl.appendChild(newOpt);
+    }
     var placeholderOpt = document.createElement("option");
     placeholderOpt.value = "";
     placeholderOpt.textContent = placeholderText || "-- Customer chuniye --";
@@ -1016,13 +1131,36 @@
 
         var top = document.createElement("div");
         top.className = "edit-item-top";
+        var isNewItem = Boolean(it && it.newProduct && typeof it.newProduct === "object");
+
+        var titleWrap = document.createElement("div");
+        titleWrap.className = "edit-item-title-wrap";
         var nameSpan = document.createElement("span");
         nameSpan.textContent = it.name || ("Item " + (idx + 1));
+        titleWrap.appendChild(nameSpan);
+        if (isNewItem) {
+          var newChip = document.createElement("span");
+          newChip.className = "auto-chip auto-chip-item";
+          newChip.textContent = "Naya item";
+          titleWrap.appendChild(newChip);
+        }
+
         var amtSpan = document.createElement("span");
         amtSpan.className = "edit-item-amount";
         amtSpan.textContent = formatRupees(it.amount);
-        top.appendChild(nameSpan);
+        top.appendChild(titleWrap);
         top.appendChild(amtSpan);
+
+        if (isNewItem) {
+          var roMeta = document.createElement("div");
+          roMeta.className = "edit-item-readonly-meta";
+          roMeta.textContent =
+            formatNumber(it.qty) + " " + it.unit + " × " + formatRupees(it.rate) + "/" + it.unit;
+          row.appendChild(top);
+          row.appendChild(roMeta);
+          els.editItemsList.appendChild(row);
+          return;
+        }
 
         var inputs = document.createElement("div");
         inputs.className = "edit-item-inputs";
@@ -1135,11 +1273,19 @@
     var hideCustomer = editDraft.intent === "cash_sale";
     els.editCustomerWrap.hidden = hideCustomer;
     if (!hideCustomer) {
+      var editNewCustName =
+        typeof editDraft.newCustomerName === "string" && editDraft.newCustomerName.trim()
+          ? editDraft.newCustomerName.trim()
+          : (editOriginalDraft && typeof editOriginalDraft.newCustomerName === "string"
+            ? editOriginalDraft.newCustomerName.trim()
+            : "");
+      var hasNewActive =
+        typeof editDraft.newCustomerName === "string" && editDraft.newCustomerName.trim().length > 0;
       var selectedCustId =
         editDraft.customer && editDraft.customer.matched && editDraft.customer.matched.id
           ? editDraft.customer.matched.id
-          : "";
-      populateCustomerSelect(els.editCustomer, selectedCustId, "-- Customer chuniye --");
+          : (hasNewActive ? "__NEW__" : "");
+      populateCustomerSelect(els.editCustomer, selectedCustId, "-- Customer chuniye --", editNewCustName);
     }
 
     renderEditItems();
@@ -1208,6 +1354,150 @@
     updateStatePill(global.VV_Speech.getState());
   }
 
+  function addUniqueWarningToList(list, warning) {
+    var w = String(warning || "").trim();
+    if (w && list.indexOf(w) === -1) {
+      list.push(w);
+    }
+  }
+
+  function saveDraftWithAutoCreate(sourceDraft, utterances, editNote) {
+    if (!sourceDraft || typeof sourceDraft !== "object") {
+      return { ok: false, phase: "save", createdCustomer: null, createdProducts: [], error: "Invalid draft." };
+    }
+
+    var newCustName =
+      sourceDraft.intent !== "cash_sale" &&
+      !(sourceDraft.customer && sourceDraft.customer.matched && sourceDraft.customer.matched.id) &&
+      typeof sourceDraft.newCustomerName === "string" &&
+      sourceDraft.newCustomerName.trim()
+        ? sourceDraft.newCustomerName.trim()
+        : null;
+
+    var srcItems = Array.isArray(sourceDraft.items) ? sourceDraft.items : [];
+    var hasNewProd = false;
+    for (var chk = 0; chk < srcItems.length; chk++) {
+      if (srcItems[chk] && srcItems[chk].newProduct && typeof srcItems[chk].newProduct === "object") {
+        hasNewProd = true;
+        break;
+      }
+    }
+
+    if (!newCustName && !hasNewProd) {
+      var plainDraft = deepClone(sourceDraft);
+      if (Object.prototype.hasOwnProperty.call(plainDraft, "newCustomerName")) {
+        delete plainDraft.newCustomerName;
+      }
+      var plainRes = global.VV_Store.saveConfirmed(plainDraft, utterances, editNote);
+      return {
+        ok: Boolean(plainRes && plainRes.ok),
+        phase: "save",
+        result: plainRes,
+        createdCustomer: null,
+        createdProducts: [],
+        error: (plainRes && plainRes.error) || "Save nahi ho saka."
+      };
+    }
+
+    var createdCustomer = null;
+    var createdProducts = [];
+    var createdProdByIdx = {};
+
+    if (newCustName) {
+      var custRes = global.VV_Store.addCustomer(newCustName);
+      if (!custRes || !custRes.ok || !custRes.customer) {
+        return {
+          ok: false,
+          phase: "create",
+          createdCustomer: null,
+          createdProducts: [],
+          error: (custRes && custRes.error) || "Customer add nahi ho saka."
+        };
+      }
+      createdCustomer = custRes.customer;
+    }
+
+    for (var i = 0; i < srcItems.length; i++) {
+      var it = srcItems[i];
+      if (!it || !it.newProduct || typeof it.newProduct !== "object") continue;
+      var np = it.newProduct;
+      var prodRes = global.VV_Store.addProduct({
+        name: np.name,
+        unit: np.unit,
+        price: np.price,
+        stock: undefined
+      });
+      if (!prodRes || !prodRes.ok || !prodRes.product) {
+        return {
+          ok: false,
+          phase: "create",
+          createdCustomer: createdCustomer,
+          createdProducts: createdProducts,
+          error: (prodRes && prodRes.error) || "Item add nahi ho saka."
+        };
+      }
+      createdProdByIdx[i] = prodRes.product;
+      createdProducts.push(prodRes.product);
+    }
+
+    var draftToSave = deepClone(sourceDraft);
+    draftToSave.warnings = Array.isArray(draftToSave.warnings) ? draftToSave.warnings.slice() : [];
+
+    if (createdCustomer) {
+      draftToSave.customer = {
+        matched: { id: createdCustomer.id, name: createdCustomer.name },
+        candidates: [],
+        spokenName: createdCustomer.name
+      };
+      addUniqueWarningToList(draftToSave.warnings, "naya customer");
+    }
+    if (Object.prototype.hasOwnProperty.call(draftToSave, "newCustomerName")) {
+      delete draftToSave.newCustomerName;
+    }
+
+    var nextItems = Array.isArray(draftToSave.items) ? draftToSave.items : [];
+    for (var k = 0; k < nextItems.length; k++) {
+      var itemCopy = nextItems[k];
+      if (!itemCopy || typeof itemCopy !== "object") continue;
+      if (createdProdByIdx[k]) {
+        var createdProd = createdProdByIdx[k];
+        itemCopy.productId = createdProd.id;
+        itemCopy.name = createdProd.name;
+        addUniqueWarningToList(draftToSave.warnings, "naya item: " + createdProd.name);
+      }
+      if (Object.prototype.hasOwnProperty.call(itemCopy, "newProduct")) {
+        delete itemCopy.newProduct;
+      }
+    }
+
+    var saveRes = global.VV_Store.saveConfirmed(draftToSave, utterances, editNote);
+    return {
+      ok: Boolean(saveRes && saveRes.ok),
+      phase: "save",
+      result: saveRes,
+      createdCustomer: createdCustomer,
+      createdProducts: createdProducts,
+      error: (saveRes && saveRes.error) || "Save nahi ho saka."
+    };
+  }
+
+  function buildSuccessBannerText(outcome) {
+    var result = outcome.result;
+    var msg = result.message;
+    if (Array.isArray(result.warnings) && result.warnings.length > 0) {
+      msg += " (" + result.warnings.join(", ") + ")";
+    }
+    if (outcome.createdCustomer) {
+      msg += " Naya customer " + outcome.createdCustomer.name + " add hua.";
+    }
+    if (Array.isArray(outcome.createdProducts)) {
+      for (var i = 0; i < outcome.createdProducts.length; i++) {
+        msg += " Naya item " + outcome.createdProducts[i].name + " add hua.";
+      }
+    }
+    return msg;
+  }
+
   function handleEditSave() {
     if (!isEditMode || !editDraft) return;
     els.editSaveBtn.disabled = true;
@@ -1246,29 +1536,50 @@
       question: null,
       warnings: cleanWarnings
     };
+    if (
+      editDraft.intent !== "cash_sale" &&
+      !(editDraft.customer && editDraft.customer.matched && editDraft.customer.matched.id) &&
+      typeof editDraft.newCustomerName === "string" &&
+      editDraft.newCustomerName.trim()
+    ) {
+      newDraft.newCustomerName = editDraft.newCustomerName.trim();
+    }
 
     var editNote = global.VV_Edit.buildEditNote(editOriginalDraft, newDraft);
     var utterancesToSave = editUtterances.slice();
 
     try {
-      var result = global.VV_Store.saveConfirmed(newDraft, utterancesToSave, editNote);
+      var outcome = saveDraftWithAutoCreate(newDraft, utterancesToSave, editNote);
+      var createdAny = Boolean(outcome.createdCustomer || (outcome.createdProducts && outcome.createdProducts.length > 0));
+
+      if (outcome.phase === "create" && !createdAny) {
+        setEditError(outcome.error);
+        els.editSaveBtn.disabled = false;
+        return;
+      }
+
       collectedUtterances = [];
       questionSourceText = "";
       lastConfirmDraft = null;
       exitEditMode();
 
-      if (result && result.ok) {
-        var msg = result.message;
-        if (Array.isArray(result.warnings) && result.warnings.length > 0) {
-          msg += " (" + result.warnings.join(", ") + ")";
-        }
+      if (createdAny) {
+        renderLedger();
+        renderHistory();
+        renderManualItemRows();
+      }
+
+      if (outcome.ok && outcome.result && outcome.result.ok) {
+        var result = outcome.result;
         var editUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
-        setStatusBanner("success", msg, editUdhaarId);
+        setStatusBanner("success", buildSuccessBannerText(outcome), editUdhaarId);
         renderLedger();
         renderHistory();
         global.VV_Speech.speak(result.message, { autoRelisten: false });
+      } else if (createdAny) {
+        setStatusBanner("error", "Naya customer/item ban gaya, entry save nahi hui. " + outcome.error);
       } else {
-        setStatusBanner("error", (result && result.error) || "Save nahi ho saka.");
+        setStatusBanner("error", outcome.error || "Save nahi ho saka.");
       }
     } catch (err) {
       exitEditMode();
@@ -1330,7 +1641,13 @@
       populateCustomerSelect(els.manualCustomer, keepId, placeholder);
     }
     if (isEditMode && els.editCustomer) {
-      populateCustomerSelect(els.editCustomer, els.editCustomer.value || "", "-- Customer chuniye --");
+      var keepEditNewName =
+        editDraft && typeof editDraft.newCustomerName === "string" && editDraft.newCustomerName.trim()
+          ? editDraft.newCustomerName.trim()
+          : (editOriginalDraft && typeof editOriginalDraft.newCustomerName === "string"
+            ? editOriginalDraft.newCustomerName.trim()
+            : "");
+      populateCustomerSelect(els.editCustomer, els.editCustomer.value || "", "-- Customer chuniye --", keepEditNewName);
     }
     if (els.questionBanner && !els.questionBanner.hidden && lastQuestionText === "Customer ka naam kya hai?") {
       showQuestionBanner(lastQuestionText, lastQuestionParsed);
@@ -2505,7 +2822,8 @@
 
         if (isCompleteDraft(parsed)) {
           if (source === "manual") {
-            collectedUtterances = ["Manual entry"];
+            var fromManualParsed = filterNonConfirmationUtterances(parsed.transcripts);
+            collectedUtterances = fromManualParsed.length > 0 ? fromManualParsed : ["Manual entry"];
           } else {
             var fromParsed = filterNonConfirmationUtterances(parsed.transcripts);
             if (fromParsed.length > 0) {
@@ -2553,27 +2871,35 @@
 
       onConfirm: function (draft) {
         if (isEditMode || isUndoMode) return;
+        if (els.confirmBtn) els.confirmBtn.disabled = true;
         clearIdlePrompt();
         hideAnswerCard();
-        var result = global.VV_Store.saveConfirmed(draft, collectedUtterances);
+        var utterancesToSave = collectedUtterances.slice();
+        var outcome = saveDraftWithAutoCreate(draft, utterancesToSave, null);
+        var createdAny = Boolean(outcome.createdCustomer || (outcome.createdProducts && outcome.createdProducts.length > 0));
         collectedUtterances = [];
         questionSourceText = "";
         lastConfirmDraft = null;
         hideConfirmCard();
         hideQuestionBanner();
 
-        if (result && result.ok) {
-          var msg = result.message;
-          if (Array.isArray(result.warnings) && result.warnings.length > 0) {
-            msg += " (" + result.warnings.join(", ") + ")";
-          }
+        if (createdAny) {
+          renderLedger();
+          renderHistory();
+          renderManualItemRows();
+        }
+
+        if (outcome.ok && outcome.result && outcome.result.ok) {
+          var result = outcome.result;
           var confirmUdhaarId = result.transaction && result.transaction.type === "udhaar" ? result.transaction.id : null;
-          setStatusBanner("success", msg, confirmUdhaarId);
+          setStatusBanner("success", buildSuccessBannerText(outcome), confirmUdhaarId);
           renderLedger();
           renderHistory();
           global.VV_Speech.speak(result.message, { autoRelisten: false });
+        } else if (outcome.phase === "save" && createdAny) {
+          setStatusBanner("error", "Naya customer/item ban gaya, entry save nahi hui. " + outcome.error);
         } else {
-          setStatusBanner("error", (result && result.error) || "Save nahi ho saka.");
+          setStatusBanner("error", outcome.error || "Save nahi ho saka.");
         }
       },
 
@@ -2698,6 +3024,27 @@
     els.editCustomer.addEventListener("change", function () {
       if (!isEditMode || !editDraft) return;
       var custId = els.editCustomer.value;
+      if (custId === "__NEW__") {
+        var newOptName =
+          (typeof editDraft.newCustomerName === "string" && editDraft.newCustomerName.trim()) ||
+          (editOriginalDraft && typeof editOriginalDraft.newCustomerName === "string"
+            ? editOriginalDraft.newCustomerName.trim()
+            : "");
+        editDraft.newCustomerName = newOptName || null;
+        editDraft.customer = {
+          matched: null,
+          candidates: [],
+          spokenName: newOptName || ""
+        };
+        setEditError("");
+        return;
+      }
+      editDraft.newCustomerName = null;
+      if (Array.isArray(editDraft.warnings)) {
+        editDraft.warnings = editDraft.warnings.filter(function (w) {
+          return w !== "naya customer";
+        });
+      }
       var customers = global.VV_Store.getCustomers();
       var found = null;
       for (var i = 0; i < customers.length; i++) {
@@ -3233,6 +3580,10 @@
     els.confirmReadonly = $("confirm-readonly");
     els.confirmTypeBadge = $("confirm-type-badge");
     els.confirmCustomer = $("confirm-customer");
+    els.confirmAutoBadges = $("confirm-auto-badges");
+    els.confirmSimilarGuard = $("confirm-similar-guard");
+    els.confirmSimilarText = $("confirm-similar-text");
+    els.confirmSimilarActions = $("confirm-similar-actions");
     els.confirmItems = $("confirm-items");
     els.confirmAmount = $("confirm-amount");
     els.confirmSplit = $("confirm-split");

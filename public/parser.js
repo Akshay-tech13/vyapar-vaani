@@ -598,12 +598,25 @@
     var origParts = originalClean.trim().split(/\s+/).filter(Boolean);
 
     var tokens = [];
+    var markNextCustomer = false;
     for (var i = 0; i < lowerParts.length; i++) {
       var word = lowerParts[i];
       var rawWord = origParts[i] || word;
 
       // Remove honorifics
       if (HONORIFICS[word]) {
+        continue;
+      }
+
+      // Skip "naya"/"new"/"नया" immediately before "customer"/"grahak" so it acts as a customer marker
+      if (
+        (word === "naya" || word === "new" || word === "नया") &&
+        i + 1 < lowerParts.length &&
+        (lowerParts[i + 1] === "customer" ||
+          lowerParts[i + 1] === "grahak" ||
+          lowerParts[i + 1] === "कस्टमर" ||
+          lowerParts[i + 1] === "ग्राहक")
+      ) {
         continue;
       }
 
@@ -616,6 +629,14 @@
 
       // Strip non-structural conversational filler tokens (preserve "hai" right after "theek"/"thik"/"sahi")
       if (CONVERSATIONAL_STRIP_TOKENS[word]) {
+        if (
+          word === "customer" ||
+          word === "grahak" ||
+          word === "कस्टमर" ||
+          word === "ग्राहक"
+        ) {
+          markNextCustomer = true;
+        }
         var prevTok = tokens.length > 0 ? tokens[tokens.length - 1].text : "";
         var keepForConfirm = word === "hai" && (prevTok === "theek" || prevTok === "thik" || prevTok === "sahi");
         if (!keepForConfirm) {
@@ -626,8 +647,10 @@
       tokens.push({
         text: word,
         raw: rawWord,
-        isSeparator: word === "|"
+        isSeparator: word === "|",
+        afterCustomerMarker: markNextCustomer
       });
+      markNextCustomer = false;
     }
 
     var normalizedText = tokens.map(function (t) { return t.text; }).join(" ");
@@ -1059,6 +1082,264 @@
     };
   }
 
+  var AUTOCREATE_EXTRA_NON_NAME_WORDS = {
+    gram: true, grams: true, gm: true, ml: true,
+    liya: true, liye: true, lena: true, dena: true, karna: true,
+    bata: true, dikhao: true, saara: true, poora: true, sab: true, all: true,
+    naya: true, "new": true, item: true, rate: true, "@": true,
+    kisi: true, koi: true, mera: true, tera: true, uska: true, hamara: true, aapka: true,
+    "लिया": true, "लिए": true, "नया": true, "आइटम": true, "रेट": true
+  };
+
+  var FALLBACK_PRODUCT_WORD_SET = (function () {
+    var set = {};
+    var keys = Object.keys(FALLBACK_PRODUCT_ALIASES);
+    for (var i = 0; i < keys.length; i++) {
+      var list = FALLBACK_PRODUCT_ALIASES[keys[i]];
+      for (var j = 0; j < list.length; j++) {
+        var parts = String(list[j]).toLowerCase().split(/\s+/);
+        for (var p = 0; p < parts.length; p++) {
+          if (parts[p]) set[parts[p]] = true;
+        }
+      }
+    }
+    return set;
+  })();
+
+  function isLettersOnlyWord(raw) {
+    if (!raw) return false;
+    return /^[A-Za-z]+$/.test(raw) || /^[\u0900-\u0963\u0971-\u097F]+$/.test(raw);
+  }
+
+  function isValidAutoEntityWord(tok, idx, usedMask, productIndex, allowProductWord) {
+    if (!tok || tok.isSeparator || usedMask[idx]) return false;
+    if (!isLettersOnlyWord(tok.raw)) return false;
+    var w = tok.text;
+    var rawLower = String(tok.raw || "").toLowerCase();
+    if (
+      RESERVED_KEYWORDS[w] ||
+      FILLER_PARTICLES[w] ||
+      UNIT_MAP[w] ||
+      UNIT_MAP[rawLower] ||
+      CANONICAL_TOKEN_MAP[w] ||
+      CANONICAL_TOKEN_MAP[rawLower] ||
+      UNDO_PHRASE_WORDS[w] ||
+      CONVERSATIONAL_STRIP_TOKENS[w] ||
+      HONORIFICS[w] ||
+      AUTOCREATE_EXTRA_NON_NAME_WORDS[w] ||
+      AUTOCREATE_EXTRA_NON_NAME_WORDS[rawLower] ||
+      HINDI_BASE_NUMBERS.hasOwnProperty(w) ||
+      HINDI_BASE_NUMBERS.hasOwnProperty(rawLower) ||
+      HINDI_MULTIPLIERS.hasOwnProperty(w) ||
+      HINDI_FRACTIONS.hasOwnProperty(w) ||
+      HINDI_MODIFIERS.hasOwnProperty(w) ||
+      parseArabicNumber(w) !== null
+    ) {
+      return false;
+    }
+    if (!allowProductWord) {
+      if ((productIndex && productIndex.phraseMap[w]) || FALLBACK_PRODUCT_WORD_SET[w]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function formatAutoEntityName(tokenSlice) {
+    return tokenSlice
+      .map(function (tok) {
+        if (isDevanagari(tok.raw)) {
+          return tok.raw;
+        }
+        var w = String(tok.raw || "");
+        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+      })
+      .join(" ");
+  }
+
+  function findNumberPhraseEndingAt(tokens, endTarget, usedMask, productIndex) {
+    if (endTarget <= 0) return null;
+    var minStart = Math.max(0, endTarget - 6);
+    for (var s = minStart; s < endTarget; s++) {
+      if (usedMask[s] || tokens[s].isSeparator) continue;
+      var np = parseNumberPhraseAt(tokens, s, productIndex);
+      if (np && np.endIdx === endTarget) {
+        var anyUsed = false;
+        for (var u = np.startIdx; u < np.endIdx; u++) {
+          if (usedMask[u] || tokens[u].isSeparator) {
+            anyUsed = true;
+            break;
+          }
+        }
+        if (!anyUsed) return np;
+      }
+    }
+    return null;
+  }
+
+  function extractAutoNewItems(tokens, usedMask, productIndex) {
+    var foundItems = [];
+    for (var i = 0; i < tokens.length - 1; i++) {
+      if (usedMask[i] || tokens[i].isSeparator || usedMask[i + 1] || tokens[i + 1].isSeparator) {
+        continue;
+      }
+      var t0 = tokens[i].text;
+      var t1 = tokens[i + 1].text;
+      var isMarker =
+        ((t0 === "naya" || t0 === "new") && t1 === "item") ||
+        (t0 === "नया" && t1 === "आइटम");
+      if (!isMarker) continue;
+
+      var markerStart = i;
+      var markerEnd = i + 2;
+
+      // Quantity and optional unit immediately before marker
+      var unitBefore = null;
+      var qtyEndTarget = markerStart;
+      if (
+        markerStart - 1 >= 0 &&
+        !usedMask[markerStart - 1] &&
+        !tokens[markerStart - 1].isSeparator &&
+        UNIT_MAP[tokens[markerStart - 1].text]
+      ) {
+        unitBefore = UNIT_MAP[tokens[markerStart - 1].text];
+        qtyEndTarget = markerStart - 1;
+      }
+      var qtyPhrase = findNumberPhraseEndingAt(tokens, qtyEndTarget, usedMask, productIndex);
+      if (!qtyPhrase || qtyPhrase.value <= 0) {
+        continue;
+      }
+
+      // 1 to 3 letter-only item name words after marker
+      var nameTokens = [];
+      var k = markerEnd;
+      while (k < tokens.length && nameTokens.length < 3) {
+        if (usedMask[k] || tokens[k].isSeparator) break;
+        var wt = tokens[k].text;
+        if (wt === "rate" || wt === "रेट" || wt === "@") break;
+        if (wt === "ka" && k + 1 < tokens.length && (tokens[k + 1].text === "rate" || tokens[k + 1].text === "रेट")) {
+          break;
+        }
+        if (parseNumberPhraseAt(tokens, k, productIndex) !== null) break;
+        if (!isValidAutoEntityWord(tokens[k], k, usedMask, productIndex, true)) break;
+        nameTokens.push(tokens[k]);
+        k++;
+      }
+      if (nameTokens.length === 0) continue;
+
+      var itemName = formatAutoEntityName(nameTokens);
+      if (itemName.length < 2 || itemName.length > 40) continue;
+
+      // Explicit rate right after item name: "rate", "ka rate", "@", or "<N> rupaye <unit>"
+      if (k >= tokens.length || usedMask[k] || tokens[k].isSeparator) continue;
+      var rateKeyword = false;
+      var numStart = k;
+      if (tokens[k].text === "rate" || tokens[k].text === "रेट" || tokens[k].text === "@") {
+        rateKeyword = true;
+        numStart = k + 1;
+      } else if (
+        tokens[k].text === "ka" &&
+        k + 1 < tokens.length &&
+        !tokens[k + 1].isSeparator &&
+        (tokens[k + 1].text === "rate" || tokens[k + 1].text === "रेट")
+      ) {
+        rateKeyword = true;
+        numStart = k + 2;
+      }
+
+      if (numStart >= tokens.length || usedMask[numStart] || tokens[numStart].isSeparator) continue;
+      var ratePhrase = parseNumberPhraseAt(tokens, numStart, productIndex);
+      if (!ratePhrase || ratePhrase.value <= 0) continue;
+
+      var rateEnd = ratePhrase.endIdx;
+      var hasRupaye = false;
+      var rateUnit = null;
+      if (rateEnd < tokens.length && !tokens[rateEnd].isSeparator && tokens[rateEnd].text === "rupaye") {
+        hasRupaye = true;
+        rateEnd++;
+      }
+      if (rateEnd < tokens.length && !tokens[rateEnd].isSeparator && UNIT_MAP[tokens[rateEnd].text]) {
+        rateUnit = UNIT_MAP[tokens[rateEnd].text];
+        rateEnd++;
+      }
+
+      if (!rateKeyword && !(hasRupaye && rateUnit)) {
+        continue;
+      }
+
+      var finalUnit = unitBefore || rateUnit || "piece";
+      for (var u = qtyPhrase.startIdx; u < rateEnd; u++) {
+        usedMask[u] = true;
+      }
+
+      foundItems.push({
+        productId: null,
+        name: itemName,
+        qty: qtyPhrase.value,
+        unit: finalUnit,
+        rate: ratePhrase.value,
+        amount: qtyPhrase.value * ratePhrase.value,
+        newProduct: {
+          name: itemName,
+          unit: finalUnit,
+          price: ratePhrase.value,
+          stock: null
+        }
+      });
+
+      i = rateEnd - 1;
+    }
+    return foundItems;
+  }
+
+  function detectAutoNewCustomer(tokens, usedMask, productIndex) {
+    // 1. Sentence starts with 1 or 2 valid name words immediately before "ko" or "ne"
+    if (
+      tokens.length >= 3 &&
+      !tokens[2].isSeparator &&
+      (tokens[2].text === "ko" || tokens[2].text === "ne") &&
+      isValidAutoEntityWord(tokens[0], 0, usedMask, productIndex, false) &&
+      isValidAutoEntityWord(tokens[1], 1, usedMask, productIndex, false)
+    ) {
+      var twoName = formatAutoEntityName([tokens[0], tokens[1]]);
+      if (twoName.length >= 2 && twoName.length <= 40) {
+        return { name: twoName, startIdx: 0, endIdx: 2 };
+      }
+    }
+    if (
+      tokens.length >= 2 &&
+      !tokens[1].isSeparator &&
+      (tokens[1].text === "ko" || tokens[1].text === "ne") &&
+      isValidAutoEntityWord(tokens[0], 0, usedMask, productIndex, false)
+    ) {
+      var oneName = formatAutoEntityName([tokens[0]]);
+      if (oneName.length >= 2 && oneName.length <= 40) {
+        return { name: oneName, startIdx: 0, endIdx: 1 };
+      }
+    }
+
+    // 2. Name immediately following "customer", "naya customer", or "grahak"
+    for (var i = 0; i < tokens.length; i++) {
+      if (!tokens[i].afterCustomerMarker) continue;
+      if (!isValidAutoEntityWord(tokens[i], i, usedMask, productIndex, false)) continue;
+      if (
+        i + 1 < tokens.length &&
+        isValidAutoEntityWord(tokens[i + 1], i + 1, usedMask, productIndex, false)
+      ) {
+        var mTwo = formatAutoEntityName([tokens[i], tokens[i + 1]]);
+        if (mTwo.length >= 2 && mTwo.length <= 40) {
+          return { name: mTwo, startIdx: i, endIdx: i + 2 };
+        }
+      }
+      var mOne = formatAutoEntityName([tokens[i]]);
+      if (mOne.length >= 2 && mOne.length <= 40) {
+        return { name: mOne, startIdx: i, endIdx: i + 1 };
+      }
+    }
+
+    return null;
+  }
+
   // ---------------------------------------------------------------------------
   // MAIN PARSER ENTRYPOINT
   // ---------------------------------------------------------------------------
@@ -1080,13 +1361,16 @@
     var usedMask = new Array(tokens.length);
     for (var m = 0; m < tokens.length; m++) usedMask[m] = false;
 
+    // Part A2: Extract explicit "naya item" / "new item" / "नया आइटम" before Step 2 & 3
+    var items = extractAutoNewItems(tokens, usedMask, productIndex);
+
     // Step 2 & 3: Extract number phrases and standalone products in token order
     var numberPhrases = [];
     var productOccurrences = [];
 
     var cursor = 0;
     while (cursor < tokens.length) {
-      if (tokens[cursor].isSeparator) {
+      if (usedMask[cursor] || tokens[cursor].isSeparator) {
         usedMask[cursor] = true;
         cursor++;
         continue;
@@ -1120,7 +1404,6 @@
     }
 
     // Step 4: Assign Number Roles (inspect right neighbours first, then left)
-    var items = [];
     var totalAmount = 0;
     var cashAmount = 0;
     var creditAmount = 0;
@@ -1375,7 +1658,12 @@
 
     // Preliminary customer detection (used for query_balance, payment, udhaar, unknown)
     var customerMatch = matchCustomers(tokens, usedMask, customers);
-    var hasCustomerRef = customerMatch.matched !== null || customerMatch.candidates.length > 0;
+    var hasExistingCustomerRef = customerMatch.matched !== null || customerMatch.candidates.length > 0;
+    var newCustomerCand = !hasExistingCustomerRef ? detectAutoNewCustomer(tokens, usedMask, productIndex) : null;
+    var hasCustomerRef = hasExistingCustomerRef || Boolean(newCustomerCand);
+    var effectiveCustEndIdx = hasExistingCustomerRef
+      ? customerMatch.endIdx
+      : (newCustomerCand ? newCustomerCand.endIdx : -1);
 
     // -------------------------------------------------------------------------
     // STEP 5: INTENT DETECTION (Strict Priority Order)
@@ -1462,8 +1750,8 @@
           }
         }
       }
-      // 3d. query_balance: kitna + (udhaar | baaki) AND a customer name
-      else if (wordSet["kitna"] && hasAny(["udhaar", "baaki"]) && hasCustomerRef) {
+      // 3d. query_balance: kitna + (udhaar | baaki) AND an existing customer name
+      else if (wordSet["kitna"] && hasAny(["udhaar", "baaki"]) && hasExistingCustomerRef) {
         intent = "query_balance";
       }
     }
@@ -1484,14 +1772,14 @@
       var hasNeAfterCust =
         hasCustomerRef &&
         items.length === 0 &&
-        customerMatch.endIdx > 0 &&
-        customerMatch.endIdx < tokens.length &&
-        tokens[customerMatch.endIdx].text === "ne";
+        effectiveCustEndIdx > 0 &&
+        effectiveCustEndIdx < tokens.length &&
+        tokens[effectiveCustEndIdx].text === "ne";
 
       if (hasNeAfterCust || (hasCustomerRef && wordSet["payment"])) {
         intent = "payment";
         if (hasNeAfterCust) {
-          usedMask[customerMatch.endIdx] = true;
+          usedMask[effectiveCustEndIdx] = true;
         }
       }
     }
@@ -1527,6 +1815,7 @@
     // -------------------------------------------------------------------------
     var skipCustomerIntents = {
       cash_sale: true,
+      query_balance: true,
       query_stock: true,
       query_collections: true,
       query_summary: true,
@@ -1534,14 +1823,25 @@
       confirm_yes: true,
       confirm_no: true
     };
-
+    // Note: query_balance uses existing customerMatch below, never newCustomerCand
     var finalCustomer = {
       matched: null,
       candidates: [],
       spokenName: ""
     };
+    var newCustomerName = null;
 
-    if (!skipCustomerIntents[intent]) {
+    if (intent === "query_balance" && customerMatch.startIdx !== -1) {
+      for (var qci = customerMatch.startIdx; qci < customerMatch.endIdx; qci++) {
+        usedMask[qci] = true;
+      }
+      finalCustomer.matched = customerMatch.matched;
+      finalCustomer.candidates = customerMatch.candidates;
+      finalCustomer.spokenName = customerMatch.spokenName;
+      if (customerMatch.candidates.length > 1) {
+        needs.push("customer");
+      }
+    } else if (!skipCustomerIntents[intent]) {
       if (customerMatch.startIdx !== -1) {
         for (var ci = customerMatch.startIdx; ci < customerMatch.endIdx; ci++) {
           usedMask[ci] = true;
@@ -1553,6 +1853,20 @@
         if (customerMatch.candidates.length > 1) {
           needs.push("customer");
         }
+      } else if (
+        newCustomerCand &&
+        (intent === "udhaar" ||
+          intent === "payment" ||
+          (intent === "unknown" && needs.indexOf("type") !== -1))
+      ) {
+        for (var nci = newCustomerCand.startIdx; nci < newCustomerCand.endIdx; nci++) {
+          usedMask[nci] = true;
+        }
+        finalCustomer.matched = null;
+        finalCustomer.candidates = [];
+        finalCustomer.spokenName = newCustomerCand.name;
+        newCustomerName = newCustomerCand.name;
+        warnings.push("naya customer");
       } else if (intent === "udhaar" || intent === "payment") {
         needs.push("customer");
       }
@@ -1732,12 +2046,13 @@
       unrecognizedCount++;
     }
 
-    var confidence = 1.0 - unrecognizedCount * 0.1;
+    var confidence = 1.0 - unrecognizedCount * 0.1 - (newCustomerName ? 0.1 : 0);
     confidence = Math.max(0.0, Math.min(1.0, Math.round(confidence * 100) / 100));
 
     return {
       intent: intent,
       customer: finalCustomer,
+      newCustomerName: newCustomerName,
       items: items,
       itemsTotal: itemsTotal,
       totalAmount: totalAmount,
