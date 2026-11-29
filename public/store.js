@@ -973,6 +973,101 @@
     };
   }
 
+  var RESERVED_CUSTOMER_WORDS = {
+    haan: true,
+    nahi: true,
+    ok: true,
+    undo: true,
+    yes: true,
+    no: true
+  };
+
+  function normalizeCustomerCompareKey(str) {
+    return String(str == null ? "" : str).toLowerCase().replace(/\s+/g, "");
+  }
+
+  function getNextCustomerId() {
+    var maxId = 0;
+    for (var i = 0; i < state.customers.length; i++) {
+      var rawId = String(state.customers[i].id || "");
+      var m = /^c(\d+)$/i.exec(rawId);
+      if (m) {
+        var n = parseInt(m[1], 10);
+        if (isFinite(n) && n > maxId) {
+          maxId = n;
+        }
+      }
+    }
+    return "c" + (maxId + 1);
+  }
+
+  function addCustomer(name) {
+    ensureInitialized();
+
+    var cleaned = (name == null ? "" : String(name)).trim().replace(/\s+/g, " ");
+    if (cleaned.length < 2 || cleaned.length > 40) {
+      return { ok: false, error: "Naam 2 se 40 akshar ka likhein." };
+    }
+
+    if (
+      /\d/.test(cleaned) ||
+      /\p{N}/u.test(cleaned) ||
+      !/^[\p{L}\p{M} .'\-]+$/u.test(cleaned) ||
+      !/\p{L}/u.test(cleaned)
+    ) {
+      return { ok: false, error: "Naam me sirf akshar ho sakte hain." };
+    }
+
+    var key = normalizeCustomerCompareKey(cleaned);
+    for (var i = 0; i < state.customers.length; i++) {
+      if (normalizeCustomerCompareKey(state.customers[i].name) === key) {
+        return { ok: false, error: "Yeh naam pehle se hai." };
+      }
+    }
+
+    if (RESERVED_CUSTOMER_WORDS[key]) {
+      return { ok: false, error: "Yeh naam product ya command jaisa hai." };
+    }
+
+    for (var j = 0; j < state.products.length; j++) {
+      var prod = state.products[j];
+      if (normalizeCustomerCompareKey(prod.name) === key) {
+        return { ok: false, error: "Yeh naam product ya command jaisa hai." };
+      }
+      if (Array.isArray(prod.aliases)) {
+        for (var a = 0; a < prod.aliases.length; a++) {
+          if (normalizeCustomerCompareKey(prod.aliases[a]) === key) {
+            return { ok: false, error: "Yeh naam product ya command jaisa hai." };
+          }
+        }
+      }
+    }
+
+    var newId = getNextCustomerId();
+    var record = {
+      id: newId,
+      name: cleaned,
+      aliases: []
+    };
+
+    state.customers.push(record);
+    if (!persistStateChecked()) {
+      state.customers.pop();
+      return { ok: false, error: "Customer save nahi ho saka." };
+    }
+
+    return {
+      ok: true,
+      customer: {
+        id: record.id,
+        name: record.name,
+        aliases: [],
+        balance: 0,
+        status: "Settled"
+      }
+    };
+  }
+
   global.VV_Store = {
     init: init,
     resetDemoData: resetDemoData,
@@ -987,6 +1082,7 @@
     getProofEvents: getProofEvents,
     getProofStatus: getProofStatus,
     addCorrection: addCorrection,
-    reverseTransaction: reverseTransaction
+    reverseTransaction: reverseTransaction,
+    addCustomer: addCustomer
   };
 })(window);

@@ -23,6 +23,7 @@
         <div class="mic-area">
           <button id="mic-btn" type="button" class="mic-btn" aria-label="Tap to speak">Mic</button>
           <div class="mic-caption">Tap to speak</div>
+          <div class="mic-hint">Shor ho to type karein ya Manual entry use karein.</div>
         </div>
 
         <div id="question-banner" class="question-banner" hidden>
@@ -131,31 +132,44 @@
           </div>
 
           <div class="form-field">
-            <label for="manual-type" class="field-label">Type</label>
-            <select id="manual-type" class="field-control">
-              <option value="udhaar">Udhaar</option>
-              <option value="payment">Payment</option>
-              <option value="cash_sale">Cash Sale</option>
-            </select>
+            <span class="field-label">Type</span>
+            <div id="manual-type-group" class="manual-type-group" role="group" aria-label="Entry type">
+              <button type="button" class="manual-type-btn is-active" data-manual-type="udhaar" aria-pressed="true">Udhaar</button>
+              <button type="button" class="manual-type-btn" data-manual-type="payment" aria-pressed="false">Payment</button>
+              <button type="button" class="manual-type-btn" data-manual-type="cash_sale" aria-pressed="false">Cash sale</button>
+            </div>
+            <div class="field-hint manual-type-hint">Kuch cash, kuch udhaar? Bolkar ya type karke bolein: 180 ka maal, 100 nakad, 80 udhaar. Ya do alag entry karein.</div>
           </div>
 
           <div id="manual-customer-wrap" class="form-field">
-            <label for="manual-customer" class="field-label">Customer</label>
+            <div class="field-label-row">
+              <label id="manual-customer-label" for="manual-customer" class="field-label">Customer</label>
+              <button id="manual-new-customer-btn" type="button" class="inline-link-btn">+ Naya customer</button>
+            </div>
             <select id="manual-customer" class="field-control"></select>
+            <div id="manual-add-customer-box" class="inline-customer-box" hidden>
+              <div class="form-field">
+                <label for="manual-add-customer-name" class="field-label">Naya customer naam</label>
+                <input id="manual-add-customer-name" type="text" maxlength="40" class="field-control" placeholder="Customer ka naam" autocomplete="off" />
+              </div>
+              <div id="manual-add-customer-error" class="banner banner-error" hidden></div>
+              <div class="confirm-actions">
+                <button id="manual-add-customer-save-btn" type="button" class="btn btn-primary btn-sm">Save</button>
+                <button id="manual-add-customer-cancel-btn" type="button" class="btn btn-outline btn-sm">Cancel</button>
+              </div>
+            </div>
           </div>
 
-          <div id="manual-product-wrap" class="manual-product-row">
-            <div class="form-field manual-product-col">
-              <label for="manual-product" class="field-label">Product (optional)</label>
-              <select id="manual-product" class="field-control"></select>
-            </div>
-            <div class="form-field manual-qty-col">
-              <label for="manual-qty" class="field-label">Qty</label>
-              <input id="manual-qty" type="number" step="any" min="0" class="field-control" placeholder="1" />
+          <div id="manual-items-wrap" class="manual-items-wrap">
+            <div class="field-label">Items</div>
+            <div id="manual-items-list" class="manual-items-list"></div>
+            <div class="manual-items-footer">
+              <button id="manual-add-row-btn" type="button" class="btn btn-outline btn-sm">+ Add another item</button>
+              <div id="manual-live-total" class="manual-live-total">Total: ₹0</div>
             </div>
           </div>
 
-          <div class="form-field">
+          <div id="manual-amount-wrap" class="form-field">
             <label for="manual-amount" class="field-label">Amount (₹)</label>
             <input id="manual-amount" type="number" step="any" min="0" class="field-control" placeholder="0" />
           </div>
@@ -163,7 +177,7 @@
           <div id="manual-error" class="banner banner-error" hidden></div>
 
           <div class="confirm-actions">
-            <button id="manual-save-btn" type="button" class="btn btn-primary btn-confirm">Save Entry</button>
+            <button id="manual-save-btn" type="button" class="btn btn-primary btn-confirm">Draft banayein</button>
             <button id="manual-close-btn" type="button" class="btn btn-outline btn-reject">Close</button>
           </div>
         </div>
@@ -171,6 +185,22 @@
 
       <!-- LEDGER VIEW -->
       <section id="ledger-view" class="view" hidden>
+        <div class="ledger-topbar">
+          <button id="open-add-customer-btn" type="button" class="btn btn-outline btn-sm">+ Customer</button>
+        </div>
+
+        <div id="add-customer-card" class="add-customer-card" hidden>
+          <div class="form-field">
+            <label for="add-customer-name" class="field-label">Customer naam</label>
+            <input id="add-customer-name" type="text" maxlength="40" class="field-control" placeholder="Customer ka naam" autocomplete="off" />
+          </div>
+          <div id="add-customer-error" class="banner banner-error" hidden></div>
+          <div class="confirm-actions">
+            <button id="add-customer-save-btn" type="button" class="btn btn-primary btn-sm">Save</button>
+            <button id="add-customer-cancel-btn" type="button" class="btn btn-outline btn-sm">Cancel</button>
+          </div>
+        </div>
+
         <div id="ledger-banner" class="banner" hidden></div>
 
         <div class="summary-card">
@@ -259,6 +289,7 @@
   <script src="query-logic.js"></script>
   <script src="proof-ui.js"></script>
   <script src="split-logic.js"></script>
+  <script src="manual-logic.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

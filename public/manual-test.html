@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vyapar Vaani — Manual Entry Logic Test Suite</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    h1 {
+      margin: 0 0 14px 0;
+      font-size: 22px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .banner {
+      padding: 14px 18px;
+      border-radius: 8px;
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 18px;
+      border: 1px solid transparent;
+    }
+    .banner.pass {
+      background: #dafbe1;
+      color: #116329;
+      border-color: #82e59b;
+    }
+    .banner.fail {
+      background: #ffebe9;
+      color: #cf222e;
+      border-color: #ff8182;
+    }
+    .banner.running {
+      background: #ddf4ff;
+      color: #0969da;
+      border-color: #80ccff;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #ffffff;
+      color: #1f2328;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { background: #f3f4f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #d0d7de;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f3f6;
+      font-weight: 600;
+    }
+    tr.row-fail { background: #fff8f8; }
+    tr.row-skip { background: #fffbdd; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+    }
+    .badge.pass { background: #dafbe1; color: #116329; }
+    .badge.fail { background: #ffebe9; color: #cf222e; }
+    .badge.skip { background: #fff8c5; color: #9a6700; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>Vyapar Vaani — Manual Entry Logic Test Suite</h1>
+    <button id="run-tests-btn" type="button">Run tests again</button>
+  </div>
+
+  <div id="summary-banner" class="banner running">Running tests...</div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 75px;">ID</th>
+        <th style="width: 150px;">Section</th>
+        <th style="width: 38%;">Description</th>
+        <th>Details</th>
+        <th style="width: 90px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="test-results"></tbody>
+  </table>
+
+  <script src="proof-logic.js"></script>
+  <script src="parser.js"></script>
+  <script src="speech.js"></script>
+  <script src="manual-logic.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var CUSTOMERS = [
+        { id: "c1", name: "Ramesh Sharma" },
+        { id: "c3", name: "Suresh Gupta" },
+        { id: "c4", name: "Mohan Lal" }
+      ];
+
+      var PRODUCTS = [
+        { id: "p1", name: "Cheeni", unit: "kg", price: 50 },
+        { id: "p2", name: "Tel", unit: "litre", price: 250 },
+        { id: "p3", name: "Aata", unit: "packet", price: 40 }
+      ];
+
+      var bannerEl = document.getElementById("summary-banner");
+      var tbodyEl = document.getElementById("test-results");
+      var runTestsBtn = document.getElementById("run-tests-btn");
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || "Assertion failed");
+      }
+
+      function assertEq(actual, expected, label) {
+        if (actual !== expected) {
+          throw new Error(
+            (label ? label + ": " : "") +
+              "expected " +
+              JSON.stringify(expected) +
+              ", got " +
+              JSON.stringify(actual)
+          );
+        }
+      }
+
+      function deepFreeze(obj) {
+        if (obj === null || typeof obj !== "object") return obj;
+        Object.freeze(obj);
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          deepFreeze(obj[keys[i]]);
+        }
+        return obj;
+      }
+
+      var TESTS = [
+        {
+          id: "M01",
+          section: "Rows",
+          desc: "one row with custom rate computes exact item and total",
+          run: function () {
+            var res = window.VV_Manual.normalizeRows(
+              [{ productId: "p1", qty: 2.5, rate: 48 }],
+              PRODUCTS
+            );
+            assertEq(res.errors.length, 0, "no errors");
+            assertEq(res.rows.length, 1, "1 row");
+            assertEq(res.rows[0].productId, "p1", "productId");
+            assertEq(res.rows[0].name, "Cheeni", "name");
+            assertEq(res.rows[0].unit, "kg", "unit");
+            assertEq(res.rows[0].rate, 48, "rate");
+            assertEq(res.rows[0].amount, 120, "amount");
+            assertEq(res.total, 120, "total");
+          }
+        },
+        {
+          id: "M02",
+          section: "Rows",
+          desc: "two rows sum correctly and rate defaults to store price when empty",
+          run: function () {
+            var res = window.VV_Manual.normalizeRows(
+              [
+                { productId: "p1", qty: 2, rate: "" },
+                { productId: "p2", qty: 1, rate: null }
+              ],
+              PRODUCTS
+            );
+            assertEq(res.errors.length, 0, "no errors");
+            assertEq(res.rows.length, 2, "2 rows");
+            assertEq(res.rows[0].rate, 50, "Cheeni store price");
+            assertEq(res.rows[0].amount, 100, "Cheeni amount");
+            assertEq(res.rows[1].rate, 250, "Tel store price");
+            assertEq(res.rows[1].amount, 250, "Tel amount");
+            assertEq(res.total, 350, "total 350");
+          }
+        },
+        {
+          id: "M03",
+          section: "Rows",
+          desc: "blank rows are skipped cleanly",
+          run: function () {
+            var res = window.VV_Manual.normalizeRows(
+              [
+                { productId: "", qty: "", rate: "" },
+                { productId: "p3", qty: 3, rate: "" },
+                { productId: null, qty: null, rate: undefined }
+              ],
+              PRODUCTS
+            );
+            assertEq(res.errors.length, 0, "no errors");
+            assertEq(res.rows.length, 1, "only 1 non-blank row");
+            assertEq(res.rows[0].productId, "p3", "p3");
+            assertEq(res.total, 120, "total 120");
+          }
+        },
+        {
+          id: "M04",
+          section: "Validation",
+          desc: "qty 0 and negative qty are rejected",
+          run: function () {
+            var rZero = window.VV_Manual.normalizeRows(
+              [{ productId: "p1", qty: 0, rate: 50 }],
+              PRODUCTS
+            );
+            assert(rZero.errors.length > 0, "qty 0 rejected");
+
+            var rNeg = window.VV_Manual.normalizeRows(
+              [{ productId: "p1", qty: -2, rate: 50 }],
+              PRODUCTS
+            );
+            assert(rNeg.errors.length > 0, "negative qty rejected");
+          }
+        },
+        {
+          id: "M05",
+          section: "Validation",
+          desc: "negative rate rejected while rate 0 is allowed on a row",
+          run: function () {
+            var rNeg = window.VV_Manual.normalizeRows(
+              [{ productId: "p1", qty: 2, rate: -5 }],
+              PRODUCTS
+            );
+            assert(rNeg.errors.length > 0, "negative rate rejected");
+
+            var rZeroRate = window.VV_Manual.normalizeRows(
+              [
+                { productId: "p1", qty: 2, rate: 0 },
+                { productId: "p2", qty: 1, rate: 250 }
+              ],
+              PRODUCTS
+            );
+            assertEq(rZeroRate.errors.length, 0, "rate 0 allowed");
+            assertEq(rZeroRate.rows[0].amount, 0, "row 0 amount 0");
+            assertEq(rZeroRate.total, 250, "total 250");
+          }
+        },
+        {
+          id: "M06",
+          section: "Validation",
+          desc: "non-blank row without catalog productId is rejected (no untracked items)",
+          run: function () {
+            var rMissing = window.VV_Manual.normalizeRows(
+              [{ productId: "", qty: 2, rate: 50 }],
+              PRODUCTS
+            );
+            assert(rMissing.errors.length > 0, "missing productId rejected");
+
+            var rUnknown = window.VV_Manual.normalizeRows(
+              [{ productId: "other_item", qty: 2, rate: 50 }],
+              PRODUCTS
+            );
+            assert(rUnknown.errors.length > 0, "unknown productId rejected");
+          }
+        },
+        {
+          id: "M07",
+          section: "Validation",
+          desc: "total above VV_Proof.MAX_AMOUNT is rejected",
+          run: function () {
+            var res = window.VV_Manual.normalizeRows(
+              [{ productId: "p2", qty: 5000, rate: 250 }],
+              PRODUCTS
+            );
+            assert(res.errors.length > 0, "total above MAX rejected");
+          }
+        },
+        {
+          id: "M08",
+          section: "Precision",
+          desc: "0.1 + 0.2 style decimal sums round cleanly to 2 decimals",
+          run: function () {
+            var res = window.VV_Manual.normalizeRows(
+              [
+                { productId: "p1", qty: 0.1, rate: 1 },
+                { productId: "p2", qty: 0.2, rate: 1 }
+              ],
+              PRODUCTS
+            );
+            assertEq(res.errors.length, 0, "no errors");
+            assertEq(res.total, 0.3, "0.1 + 0.2 === 0.3");
+          }
+        },
+        {
+          id: "M09",
+          section: "Limits",
+          desc: "10 rows allowed and 11th row refused",
+          run: function () {
+            var ten = [];
+            for (var i = 0; i < 10; i++) {
+              ten.push({ productId: "p1", qty: 1, rate: 10 });
+            }
+            var r10 = window.VV_Manual.normalizeRows(ten, PRODUCTS);
+            assertEq(r10.errors.length, 0, "10 rows allowed");
+            assertEq(r10.rows.length, 10, "10 rows returned");
+            assertEq(r10.total, 100, "total 100");
+
+            var eleven = ten.concat([{ productId: "p1", qty: 1, rate: 10 }]);
+            var r11 = window.VV_Manual.normalizeRows(eleven, PRODUCTS);
+            assert(r11.errors.length > 0, "11th row refused");
+          }
+        },
+        {
+          id: "M10",
+          section: "Immutability",
+          desc: "frozen inputs are never mutated by normalizeRows, validateForm, or buildDraft",
+          run: function () {
+            var frozenRows = deepFreeze([
+              { productId: "p1", qty: 2, rate: "" },
+              { productId: "p2", qty: 1, rate: 250 }
+            ]);
+            var frozenProducts = deepFreeze(JSON.parse(JSON.stringify(PRODUCTS)));
+            var frozenCustomers = deepFreeze(JSON.parse(JSON.stringify(CUSTOMERS)));
+            var frozenForm = deepFreeze({
+              type: "udhaar",
+              customerId: "c3",
+              rows: frozenRows,
+              amount: ""
+            });
+
+            var norm = window.VV_Manual.normalizeRows(frozenRows, frozenProducts);
+            assertEq(norm.total, 350, "normalizeRows ok");
+            var val = window.VV_Manual.validateForm(frozenForm, frozenProducts, frozenCustomers);
+            assertEq(val.ok, true, "validateForm ok");
+            var draft = window.VV_Manual.buildDraft(frozenForm, frozenProducts, frozenCustomers);
+            assertEq(draft.totalAmount, 350, "buildDraft ok");
+          }
+        },
+        {
+          id: "M11",
+          section: "Draft",
+          desc: "buildDraft produces exact shape for udhaar, payment, and cash_sale",
+          run: function () {
+            var udhaarDraft = window.VV_Manual.buildDraft(
+              {
+                type: "udhaar",
+                customerId: "c3",
+                rows: [
+                  { productId: "p1", qty: 2, rate: "" },
+                  { productId: "p2", qty: 1, rate: "" }
+                ],
+                amount: ""
+              },
+              PRODUCTS,
+              CUSTOMERS
+            );
+            var expectedKeys = [
+              "intent", "customer", "items", "totalAmount",
+              "cashAmount", "creditAmount", "needs", "question",
+              "confidence", "warnings", "normalizedText"
+            ].sort().join(",");
+            assertEq(Object.keys(udhaarDraft).sort().join(","), expectedKeys, "draft keys");
+            assertEq(udhaarDraft.intent, "udhaar", "udhaar intent");
+            assertEq(udhaarDraft.customer.matched.id, "c3", "customer matched id");
+            assertEq(udhaarDraft.customer.matched.name, "Suresh Gupta", "customer matched name");
+            assertEq(udhaarDraft.customer.spokenName, "Suresh Gupta", "spokenName");
+            assertEq(udhaarDraft.items.length, 2, "2 items");
+            assertEq(udhaarDraft.totalAmount, 350, "total 350");
+            assertEq(udhaarDraft.cashAmount, 0, "cashAmount 0");
+            assertEq(udhaarDraft.creditAmount, 350, "creditAmount 350");
+            assertEq(udhaarDraft.needs.length, 0, "needs empty");
+            assertEq(udhaarDraft.question, null, "question null");
+            assertEq(udhaarDraft.confidence, 1, "confidence 1");
+            assertEq(udhaarDraft.warnings.length, 0, "warnings empty");
+            assertEq(udhaarDraft.normalizedText, "", "normalizedText empty");
+
+            var payDraft = window.VV_Manual.buildDraft(
+              { type: "payment", customerId: "c3", rows: [{ productId: "p1", qty: 1, rate: 50 }], amount: 100 },
+              PRODUCTS,
+              CUSTOMERS
+            );
+            assertEq(payDraft.intent, "payment", "payment intent");
+            assertEq(payDraft.items.length, 0, "payment has no items");
+            assertEq(payDraft.totalAmount, 100, "payment total 100");
+            assertEq(payDraft.cashAmount, 0, "payment cashAmount 0");
+            assertEq(payDraft.creditAmount, 0, "payment creditAmount 0");
+
+            var cashDraft = window.VV_Manual.buildDraft(
+              { type: "cash_sale", customerId: "", rows: [], amount: 150 },
+              PRODUCTS,
+              CUSTOMERS
+            );
+            assertEq(cashDraft.intent, "cash_sale", "cash_sale intent");
+            assertEq(cashDraft.customer.matched, null, "cash_sale optional customer null");
+            assertEq(cashDraft.items.length, 0, "cash_sale items optional");
+            assertEq(cashDraft.totalAmount, 150, "cash_sale total 150");
+            assertEq(cashDraft.cashAmount, 150, "cash_sale cashAmount 150");
+            assertEq(cashDraft.creditAmount, 0, "cash_sale creditAmount 0");
+
+            var badForm = window.VV_Manual.validateForm(
+              { type: "udhaar", customerId: "", rows: [{ productId: "p1", qty: 1, rate: 50 }] },
+              PRODUCTS,
+              CUSTOMERS
+            );
+            assertEq(badForm.ok, false, "udhaar requires customer");
+          }
+        },
+        {
+          id: "M12",
+          section: "Speech Bridge",
+          desc: "VV_Speech.presentDraft sets mode confirm, getDraft returns draft, onReadback fires once",
+          run: function () {
+            var parsedCalls = [];
+            var readbacks = [];
+            window.VV_Speech.init({
+              dryRun: true,
+              getContext: function () { return { customers: CUSTOMERS, products: PRODUCTS }; },
+              onParsed: function (d, src) { parsedCalls.push({ draft: d, source: src }); },
+              onReadback: function (rb) { readbacks.push(rb); }
+            });
+
+            var draft = window.VV_Manual.buildDraft(
+              {
+                type: "udhaar",
+                customerId: "c3",
+                rows: [
+                  { productId: "p1", qty: 2, rate: "" },
+                  { productId: "p2", qty: 1, rate: "" }
+                ]
+              },
+              PRODUCTS,
+              CUSTOMERS
+            );
+
+            window.VV_Speech.presentDraft(draft);
+            assertEq(window.VV_Speech.getMode(), "confirm", "mode becomes confirm");
+            assertEq(window.VV_Speech.getDraft(), draft, "getDraft returns exact draft");
+            assertEq(parsedCalls.length, 1, "onParsed called once");
+            assertEq(parsedCalls[0].source, "manual", "onParsed source is manual");
+            assertEq(readbacks.length, 1, "onReadback fires once");
+            assert(readbacks[0].indexOf("Suresh Gupta") !== -1, "readback contains customer");
+            assert(readbacks[0].indexOf("350") !== -1, "readback contains total");
+            window.VV_Speech.reset();
+          }
+        }
+      ];
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+
+      function runSuite() {
+        tbodyEl.innerHTML = "";
+        var passed = 0;
+        var failed = 0;
+        var skipped = 0;
+
+        for (var i = 0; i < TESTS.length; i++) {
+          var t = TESTS[i];
+          var status = "PASS";
+          var detail = "OK";
+          try {
+            var outcome = t.run();
+            if (outcome && outcome.skipped) {
+              status = "SKIPPED";
+              detail = outcome.reason || "Skipped";
+              skipped++;
+            } else {
+              passed++;
+            }
+          } catch (err) {
+            status = "FAIL";
+            detail = err && err.message ? err.message : String(err);
+            failed++;
+          }
+
+          var tr = document.createElement("tr");
+          if (status === "FAIL") tr.className = "row-fail";
+          else if (status === "SKIPPED") tr.className = "row-skip";
+          var badgeClass = status === "PASS" ? "pass" : (status === "SKIPPED" ? "skip" : "fail");
+          tr.innerHTML =
+            "<td><strong>" + escapeHtml(t.id) + "</strong></td>" +
+            "<td>" + escapeHtml(t.section) + "</td>" +
+            "<td>" + escapeHtml(t.desc) + "</td>" +
+            "<td>" + escapeHtml(detail) + "</td>" +
+            '<td><span class="badge ' + badgeClass + '">' + status + "</span></td>";
+          tbodyEl.appendChild(tr);
+        }
+
+        bannerEl.className = "banner " + (failed === 0 ? "pass" : "fail");
+        bannerEl.textContent =
+          passed + " passed, " + failed + " failed, " + skipped + " skipped (total " + TESTS.length + ")";
+      }
+
+      runTestsBtn.addEventListener("click", runSuite);
+      runSuite();
+    })();
+  </script>
+</body>
+</html>

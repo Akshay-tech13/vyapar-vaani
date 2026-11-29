@@ -1723,6 +1723,17 @@
     finishSpeech(currentSpeechId);
   }
 
+  function presentDraft(nextDraft) {
+    if (!nextDraft || typeof nextDraft !== "object") return;
+    failureCount = 0;
+    draft = nextDraft;
+    mode = "confirm";
+    safeCall(callbacks.onParsed, draft, "manual");
+    var rb = buildReadback(draft);
+    safeCall(callbacks.onReadback, rb);
+    speak(rb, { autoRelisten: false });
+  }
+
   // Initial voice cache load
   updateVoices();
   attachVoiceListener();
@@ -1737,6 +1748,7 @@
     cancelSpeech: cancelSpeech,
     handleTranscript: handleTranscript,
     handleTypedInput: handleTypedInput,
+    presentDraft: presentDraft,
     buildReadback: buildReadback,
     getState: function () { return state; },
     getMode: function () { return mode; },

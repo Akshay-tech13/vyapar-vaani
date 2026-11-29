@@ -61,6 +61,10 @@
   var answerCardEl = null;
   var isUndoMode = false;
   var undoCardEl = null;
+  var lastQuestionText = "";
+  var lastQuestionParsed = null;
+  var manualType = "udhaar";
+  var manualRows = [{ productId: "", qty: "", rate: "" }];
 
   function $(id) {
     return document.getElementById(id);
@@ -257,6 +261,8 @@
   }
 
   function hideQuestionBanner() {
+    lastQuestionText = "";
+    lastQuestionParsed = null;
     if (!els.questionBanner || !els.questionText || !els.questionHelpers) return;
     els.questionBanner.hidden = true;
     els.questionText.textContent = "";
@@ -744,6 +750,8 @@
     if (!els.questionBanner || !els.questionText || !els.questionHelpers) return;
     hideAnswerCard();
     hideConfirmCard();
+    lastQuestionText = questionText || "";
+    lastQuestionParsed = parsed || null;
     els.questionText.textContent = questionText;
     els.questionHelpers.innerHTML = "";
 
@@ -1247,69 +1255,308 @@
     }
   }
 
-  function setManualError(message) {
-    if (!els.manualError) return;
+  function setInlineError(errorEl, message) {
+    if (!errorEl) return;
     if (!message) {
-      els.manualError.hidden = true;
-      els.manualError.textContent = "";
+      errorEl.hidden = true;
+      errorEl.textContent = "";
       return;
     }
-    els.manualError.hidden = false;
-    els.manualError.textContent = message;
+    errorEl.hidden = false;
+    errorEl.textContent = message;
   }
 
-  function populateManualProducts(selectedId) {
-    if (!els.manualProduct) return;
+  function setManualError(message) {
+    setInlineError(els.manualError, message);
+  }
+
+  function openLedgerAddCustomer() {
+    if (!els.addCustomerCard) return;
+    if (els.addCustomerName) els.addCustomerName.value = "";
+    setInlineError(els.addCustomerError, "");
+    els.addCustomerCard.hidden = false;
+    if (els.addCustomerName) els.addCustomerName.focus();
+  }
+
+  function closeLedgerAddCustomer() {
+    if (!els.addCustomerCard) return;
+    els.addCustomerCard.hidden = true;
+    if (els.addCustomerName) els.addCustomerName.value = "";
+    setInlineError(els.addCustomerError, "");
+  }
+
+  function openManualAddCustomer() {
+    if (!els.manualAddCustomerBox) return;
+    if (els.manualAddCustomerName) els.manualAddCustomerName.value = "";
+    setInlineError(els.manualAddCustomerError, "");
+    els.manualAddCustomerBox.hidden = false;
+    if (els.manualAddCustomerName) els.manualAddCustomerName.focus();
+  }
+
+  function closeManualAddCustomer() {
+    if (!els.manualAddCustomerBox) return;
+    els.manualAddCustomerBox.hidden = true;
+    if (els.manualAddCustomerName) els.manualAddCustomerName.value = "";
+    setInlineError(els.manualAddCustomerError, "");
+  }
+
+  function refreshCustomerDependents(preferredCustomerId) {
+    renderLedger();
+    if (els.manualCustomer) {
+      var keepId = preferredCustomerId || els.manualCustomer.value || "";
+      var placeholder = manualType === "cash_sale" ? "-- Optional (koi nahi) --" : "-- Customer chuniye --";
+      populateCustomerSelect(els.manualCustomer, keepId, placeholder);
+    }
+    if (isEditMode && els.editCustomer) {
+      populateCustomerSelect(els.editCustomer, els.editCustomer.value || "", "-- Customer chuniye --");
+    }
+    if (els.questionBanner && !els.questionBanner.hidden && lastQuestionText === "Customer ka naam kya hai?") {
+      showQuestionBanner(lastQuestionText, lastQuestionParsed);
+    }
+  }
+
+  function submitAddCustomer(nameInputEl, errorEl, targetBanner, afterSave) {
+    if (!nameInputEl) return;
+    var res = global.VV_Store.addCustomer(nameInputEl.value);
+    if (!res || !res.ok) {
+      setInlineError(errorEl, (res && res.error) || "Customer add nahi ho saka.");
+      return;
+    }
+
+    var added = res.customer;
+    var msg = added.name + " add ho gaya.";
+    if (typeof afterSave === "function") {
+      afterSave(added);
+    }
+    refreshCustomerDependents(targetBanner === "home" ? added.id : "");
+
+    if (targetBanner === "ledger" && els.ledgerBanner) {
+      els.ledgerBanner.hidden = false;
+      els.ledgerBanner.className = "banner banner-success";
+      els.ledgerBanner.textContent = msg;
+    } else {
+      setStatusBanner("success", msg, null);
+    }
+  }
+
+  function isRowEmpty(row) {
+    if (!row) return true;
+    var pid = String(row.productId || "").trim();
+    var q = String(row.qty == null ? "" : row.qty).trim();
+    var r = String(row.rate == null ? "" : row.rate).trim();
+    return !pid && !q && !r;
+  }
+
+  function areAllManualRowsEmpty() {
+    for (var i = 0; i < manualRows.length; i++) {
+      if (!isRowEmpty(manualRows[i])) return false;
+    }
+    return true;
+  }
+
+  function formatManualLiveTotal(total) {
+    if (global.VV_Proof && typeof global.VV_Proof.formatAmount === "function") {
+      return "Total: ₹" + global.VV_Proof.formatAmount(total);
+    }
+    return "Total: " + formatRupees(total);
+  }
+
+  function updateManualLiveTotalAndVisibility() {
+    var isPayment = manualType === "payment";
+    var isCashSale = manualType === "cash_sale";
+
+    if (els.manualCustomerLabel) {
+      els.manualCustomerLabel.textContent = isCashSale ? "Customer (optional)" : "Customer";
+    }
+    if (els.manualItemsWrap) {
+      els.manualItemsWrap.hidden = isPayment;
+    }
+
     var products = global.VV_Store.getProducts();
-    els.manualProduct.innerHTML = "";
-    var noneOpt = document.createElement("option");
-    noneOpt.value = "";
-    noneOpt.textContent = "-- Koi product nahi --";
-    els.manualProduct.appendChild(noneOpt);
-
-    for (var i = 0; i < products.length; i++) {
-      var p = products[i];
-      var opt = document.createElement("option");
-      opt.value = p.id;
-      opt.textContent = p.name + " (" + formatRupees(p.price) + "/" + p.unit + ")";
-      els.manualProduct.appendChild(opt);
+    var total = 0;
+    if (!isPayment && global.VV_Manual) {
+      var norm = global.VV_Manual.normalizeRows(manualRows, products);
+      total = norm.total;
     }
-    els.manualProduct.value = selectedId || "";
-  }
 
-  function syncManualVisibility() {
-    if (!els.manualType) return;
-    var t = els.manualType.value;
-    if (els.manualCustomerWrap) {
-      els.manualCustomerWrap.hidden = t === "cash_sale";
+    if (els.manualLiveTotal) {
+      els.manualLiveTotal.textContent = formatManualLiveTotal(total);
     }
-    if (els.manualProductWrap) {
-      els.manualProductWrap.hidden = t === "payment";
+
+    if (els.manualAmountWrap) {
+      els.manualAmountWrap.hidden = !isPayment && !areAllManualRowsEmpty();
+    }
+
+    if (els.manualAddRowBtn) {
+      var maxRows = global.VV_Manual ? global.VV_Manual.MAX_ROWS : 10;
+      els.manualAddRowBtn.disabled = manualRows.length >= maxRows;
     }
   }
 
-  function autoFillManualAmount() {
-    if (!els.manualProduct || !els.manualQty || !els.manualAmount) return;
-    var prodId = els.manualProduct.value;
-    var qty = parseFloat(els.manualQty.value);
-    if (!prodId || !isFinite(qty) || qty <= 0) return;
+  function setManualType(nextType) {
+    var t = nextType === "payment" || nextType === "cash_sale" ? nextType : "udhaar";
+    manualType = t;
 
-    var products = global.VV_Store.getProducts();
-    for (var i = 0; i < products.length; i++) {
-      if (products[i].id === prodId) {
-        els.manualAmount.value = formatNumber(round2(qty * products[i].price));
-        return;
+    if (els.manualTypeGroup) {
+      var btns = els.manualTypeGroup.querySelectorAll(".manual-type-btn");
+      for (var i = 0; i < btns.length; i++) {
+        var btnType = btns[i].getAttribute("data-manual-type");
+        var active = btnType === t;
+        btns[i].classList.toggle("is-active", active);
+        btns[i].setAttribute("aria-pressed", active ? "true" : "false");
       }
     }
+
+    if (els.manualCustomer) {
+      var prevCust = els.manualCustomer.value;
+      var placeholder = t === "cash_sale" ? "-- Optional (koi nahi) --" : "-- Customer chuniye --";
+      populateCustomerSelect(els.manualCustomer, prevCust, placeholder);
+    }
+
+    updateManualLiveTotalAndVisibility();
+    setManualError("");
+  }
+
+  function renderManualItemRows() {
+    if (!els.manualItemsList) return;
+    var products = global.VV_Store.getProducts();
+    var productPriceMap = {};
+    for (var p = 0; p < products.length; p++) {
+      productPriceMap[products[p].id] = products[p].price;
+    }
+
+    els.manualItemsList.innerHTML = "";
+    var showRemove = manualRows.length > 1;
+
+    for (var i = 0; i < manualRows.length; i++) {
+      (function (idx) {
+        var rowState = manualRows[idx];
+        var rowEl = document.createElement("div");
+        rowEl.className = "manual-item-row";
+
+        var topEl = document.createElement("div");
+        topEl.className = "manual-item-top";
+
+        var selectEl = document.createElement("select");
+        selectEl.className = "field-control manual-item-select";
+        selectEl.setAttribute("aria-label", "Item " + (idx + 1));
+
+        var blankOpt = document.createElement("option");
+        blankOpt.value = "";
+        blankOpt.textContent = "-- Item chuniye --";
+        selectEl.appendChild(blankOpt);
+
+        for (var j = 0; j < products.length; j++) {
+          var prod = products[j];
+          var opt = document.createElement("option");
+          opt.value = prod.id;
+          opt.textContent = prod.name + " (" + formatRupees(prod.price) + "/" + prod.unit + ")";
+          selectEl.appendChild(opt);
+        }
+        selectEl.value = rowState.productId || "";
+        topEl.appendChild(selectEl);
+
+        if (showRemove) {
+          var removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "manual-remove-row-btn";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", function () {
+            if (manualRows.length <= 1) return;
+            manualRows.splice(idx, 1);
+            renderManualItemRows();
+            updateManualLiveTotalAndVisibility();
+            setManualError("");
+          });
+          topEl.appendChild(removeBtn);
+        }
+
+        var numsEl = document.createElement("div");
+        numsEl.className = "manual-item-nums";
+
+        var qtyWrap = document.createElement("div");
+        qtyWrap.className = "form-field";
+        var qtyLbl = document.createElement("label");
+        qtyLbl.className = "field-label";
+        qtyLbl.textContent = "Qty";
+        var qtyInput = document.createElement("input");
+        qtyInput.type = "number";
+        qtyInput.step = "any";
+        qtyInput.min = "0";
+        qtyInput.className = "field-control manual-row-qty";
+        qtyInput.placeholder = "1";
+        qtyInput.value = rowState.qty != null ? String(rowState.qty) : "";
+        qtyWrap.appendChild(qtyLbl);
+        qtyWrap.appendChild(qtyInput);
+
+        var rateWrap = document.createElement("div");
+        rateWrap.className = "form-field";
+        var rateLbl = document.createElement("label");
+        rateLbl.className = "field-label";
+        rateLbl.textContent = "Rate (₹, optional)";
+        var rateInput = document.createElement("input");
+        rateInput.type = "number";
+        rateInput.step = "any";
+        rateInput.min = "0";
+        rateInput.className = "field-control manual-row-rate";
+        rateInput.placeholder =
+          rowState.productId && productPriceMap[rowState.productId] !== undefined
+            ? formatNumber(productPriceMap[rowState.productId])
+            : "Store rate";
+        rateInput.value = rowState.rate != null ? String(rowState.rate) : "";
+        rateWrap.appendChild(rateLbl);
+        rateWrap.appendChild(rateInput);
+
+        selectEl.addEventListener("change", function () {
+          manualRows[idx].productId = selectEl.value;
+          rateInput.placeholder =
+            selectEl.value && productPriceMap[selectEl.value] !== undefined
+              ? formatNumber(productPriceMap[selectEl.value])
+              : "Store rate";
+          updateManualLiveTotalAndVisibility();
+          setManualError("");
+        });
+
+        qtyInput.addEventListener("input", function () {
+          manualRows[idx].qty = qtyInput.value;
+          updateManualLiveTotalAndVisibility();
+          setManualError("");
+        });
+
+        rateInput.addEventListener("input", function () {
+          manualRows[idx].rate = rateInput.value;
+          updateManualLiveTotalAndVisibility();
+          setManualError("");
+        });
+
+        numsEl.appendChild(qtyWrap);
+        numsEl.appendChild(rateWrap);
+
+        rowEl.appendChild(topEl);
+        rowEl.appendChild(numsEl);
+        els.manualItemsList.appendChild(rowEl);
+      })(i);
+    }
+
+    updateManualLiveTotalAndVisibility();
+  }
+
+  function addManualItemRow() {
+    var maxRows = global.VV_Manual ? global.VV_Manual.MAX_ROWS : 10;
+    if (manualRows.length >= maxRows) return;
+    manualRows.push({ productId: "", qty: "", rate: "" });
+    renderManualItemRows();
+    setManualError("");
   }
 
   function openManualForm(prefillDraft) {
     if (!els.manualFormCard || isEditMode || isUndoMode) return;
     hideAnswerCard();
+    closeManualAddCustomer();
+
     var typeVal = "udhaar";
     var custId = "";
-    var prodId = "";
-    var qtyVal = "";
+    var rowsVal = [{ productId: "", qty: "", rate: "" }];
     var amtVal = "";
 
     if (prefillDraft && typeof prefillDraft === "object") {
@@ -1324,53 +1571,58 @@
         custId = prefillDraft.customer.matched.id;
       }
       if (Array.isArray(prefillDraft.items) && prefillDraft.items.length > 0) {
-        prodId = prefillDraft.items[0].productId || "";
-        qtyVal = prefillDraft.items[0].qty > 0 ? formatNumber(prefillDraft.items[0].qty) : "";
-      }
-      if (typeof prefillDraft.totalAmount === "number" && prefillDraft.totalAmount > 0) {
+        var maxRows = global.VV_Manual ? global.VV_Manual.MAX_ROWS : 10;
+        var limit = Math.min(prefillDraft.items.length, maxRows);
+        rowsVal = [];
+        for (var i = 0; i < limit; i++) {
+          var it = prefillDraft.items[i] || {};
+          rowsVal.push({
+            productId: it.productId || "",
+            qty: it.qty > 0 ? formatNumber(it.qty) : "",
+            rate: it.rate > 0 ? formatNumber(it.rate) : ""
+          });
+        }
+      } else if (typeof prefillDraft.totalAmount === "number" && prefillDraft.totalAmount > 0) {
         amtVal = formatNumber(prefillDraft.totalAmount);
       }
     }
 
-    els.manualType.value = typeVal;
-    populateCustomerSelect(els.manualCustomer, custId, "-- Customer chuniye --");
-    populateManualProducts(prodId);
-    els.manualQty.value = qtyVal;
-    els.manualAmount.value = amtVal;
-    if (!amtVal && prodId && qtyVal) {
-      autoFillManualAmount();
+    manualRows = rowsVal;
+    if (els.manualAmount) els.manualAmount.value = amtVal;
+    setManualType(typeVal);
+    if (els.manualCustomer) {
+      var placeholder = typeVal === "cash_sale" ? "-- Optional (koi nahi) --" : "-- Customer chuniye --";
+      populateCustomerSelect(els.manualCustomer, custId, placeholder);
     }
-    syncManualVisibility();
+    renderManualItemRows();
     setManualError("");
-    els.manualSaveBtn.disabled = false;
+    if (els.manualSaveBtn) els.manualSaveBtn.disabled = false;
     els.manualFormCard.hidden = false;
   }
 
   function closeManualForm() {
     if (!els.manualFormCard) return;
     els.manualFormCard.hidden = true;
+    closeManualAddCustomer();
     setManualError("");
     if (els.manualSaveBtn) els.manualSaveBtn.disabled = false;
   }
 
   function handleManualSave() {
-    if (!els.manualFormCard) return;
+    if (!els.manualFormCard || !global.VV_Manual) return;
     els.manualSaveBtn.disabled = true;
     setManualError("");
 
-    var typeVal = els.manualType.value;
     var form = {
-      type: typeVal,
-      customerId: typeVal === "cash_sale" ? "" : els.manualCustomer.value,
-      productId: typeVal === "payment" ? "" : els.manualProduct.value,
-      qty: typeVal === "payment" ? 0 : (parseFloat(els.manualQty.value) || 0),
-      amount: parseFloat(els.manualAmount.value) || 0
+      type: manualType,
+      customerId: els.manualCustomer ? els.manualCustomer.value : "",
+      rows: manualRows.slice(),
+      amount: els.manualAmount ? els.manualAmount.value : ""
     };
 
-    var customers = global.VV_Store.getCustomers();
     var products = global.VV_Store.getProducts();
-    var draft = global.VV_Edit.draftFromManual(form, customers, products);
-    var check = global.VV_Edit.validate(draft);
+    var customers = global.VV_Store.getCustomers();
+    var check = global.VV_Manual.validateForm(form, products, customers);
 
     if (!check.ok) {
       setManualError(check.message);
@@ -1378,26 +1630,16 @@
       return;
     }
 
-    try {
-      var res = global.VV_Store.saveConfirmed(draft, ["Manual entry"]);
-      if (res && res.ok) {
-        var msg = res.message;
-        if (Array.isArray(res.warnings) && res.warnings.length > 0) {
-          msg += " (" + res.warnings.join(", ") + ")";
-        }
-        closeManualForm();
-        var manualUdhaarId = res.transaction && res.transaction.type === "udhaar" ? res.transaction.id : null;
-        setStatusBanner("success", msg, manualUdhaarId);
-        renderLedger();
-        global.VV_Speech.speak(res.message, { autoRelisten: false });
-      } else {
-        setManualError((res && res.error) || "Save nahi ho saka.");
-        els.manualSaveBtn.disabled = false;
-      }
-    } catch (err) {
-      setManualError((err && err.message) || "Save nahi ho saka.");
+    var draft = global.VV_Manual.buildDraft(form, products, customers);
+    var editCheck = global.VV_Edit.validate(draft);
+    if (!editCheck.ok) {
+      setManualError(editCheck.message);
       els.manualSaveBtn.disabled = false;
+      return;
     }
+
+    closeManualForm();
+    global.VV_Speech.presentDraft(draft);
   }
 
   function renderQuickCommands() {
@@ -1460,13 +1702,26 @@
           ? "status-settled"
           : (c.status === "Advance" ? "status-advance" : "status-pending");
 
-      row.innerHTML =
-        '<div class="customer-info">' +
-          '<span class="customer-name">' + escapeHtml(c.name) + "</span>" +
-          '<span class="status-badge ' + badgeCls + '">' + escapeHtml(c.status) + "</span>" +
-        "</div>" +
-        '<div class="customer-balance">' + escapeHtml(formatRupees(c.balance)) + "</div>";
+      var infoEl = document.createElement("div");
+      infoEl.className = "customer-info";
 
+      var nameEl = document.createElement("span");
+      nameEl.className = "customer-name";
+      nameEl.textContent = c.name;
+
+      var statusEl = document.createElement("span");
+      statusEl.className = "status-badge " + badgeCls;
+      statusEl.textContent = c.status;
+
+      infoEl.appendChild(nameEl);
+      infoEl.appendChild(statusEl);
+
+      var balEl = document.createElement("div");
+      balEl.className = "customer-balance";
+      balEl.textContent = formatRupees(c.balance);
+
+      row.appendChild(infoEl);
+      row.appendChild(balEl);
       els.customerList.appendChild(row);
     }
 
@@ -1593,7 +1848,7 @@
         setFailureNote(0);
       },
 
-      onParsed: function (parsed) {
+      onParsed: function (parsed, source) {
         if (isEditMode || isUndoMode) return;
         if (!parsed) return;
 
@@ -1620,13 +1875,17 @@
         hideAnswerCard();
 
         if (isCompleteDraft(parsed)) {
-          var fromParsed = filterNonConfirmationUtterances(parsed.transcripts);
-          if (fromParsed.length > 0) {
-            collectedUtterances = fromParsed;
-          } else if (lastFinalText && !isConfirmationText(lastFinalText)) {
-            collectedUtterances = [lastFinalText];
+          if (source === "manual") {
+            collectedUtterances = ["Manual entry"];
           } else {
-            collectedUtterances = [];
+            var fromParsed = filterNonConfirmationUtterances(parsed.transcripts);
+            if (fromParsed.length > 0) {
+              collectedUtterances = fromParsed;
+            } else if (lastFinalText && !isConfirmationText(lastFinalText)) {
+              collectedUtterances = [lastFinalText];
+            } else {
+              collectedUtterances = [];
+            }
           }
           setStatusBanner("", "");
           showConfirmCard(parsed);
@@ -1712,7 +1971,7 @@
         hideAnswerCard();
         hideQuestionBanner();
         hideConfirmCard();
-        setStatusBanner("neutral", "Voice samajh nahi aaya. Neeche form bharein.");
+        setStatusBanner("neutral", "Awaz clear nahi aa rahi. Type karein ya Manual entry use karein.");
         openManualForm(prefillDraft || null);
       },
 
@@ -1872,30 +2131,92 @@
       openManualForm(null);
     });
 
-    els.manualType.addEventListener("change", function () {
-      syncManualVisibility();
-      setManualError("");
-    });
+    if (els.manualTypeGroup) {
+      var typeBtns = els.manualTypeGroup.querySelectorAll(".manual-type-btn");
+      for (var tb = 0; tb < typeBtns.length; tb++) {
+        (function (btn) {
+          btn.addEventListener("click", function () {
+            setManualType(btn.getAttribute("data-manual-type"));
+          });
+        })(typeBtns[tb]);
+      }
+    }
 
-    els.manualProduct.addEventListener("change", function () {
-      autoFillManualAmount();
-      setManualError("");
-    });
+    if (els.manualCustomer) {
+      els.manualCustomer.addEventListener("change", function () {
+        setManualError("");
+      });
+    }
 
-    els.manualQty.addEventListener("input", function () {
-      autoFillManualAmount();
-      setManualError("");
-    });
+    if (els.manualAddRowBtn) {
+      els.manualAddRowBtn.addEventListener("click", addManualItemRow);
+    }
 
-    els.manualAmount.addEventListener("input", function () {
-      setManualError("");
-    });
+    if (els.manualAmount) {
+      els.manualAmount.addEventListener("input", function () {
+        setManualError("");
+      });
+    }
 
     els.manualSaveBtn.addEventListener("click", handleManualSave);
     els.manualCloseBtn.addEventListener("click", closeManualForm);
 
+    if (els.manualNewCustomerBtn) {
+      els.manualNewCustomerBtn.addEventListener("click", openManualAddCustomer);
+    }
+    if (els.manualAddCustomerCancelBtn) {
+      els.manualAddCustomerCancelBtn.addEventListener("click", closeManualAddCustomer);
+    }
+    if (els.manualAddCustomerSaveBtn) {
+      els.manualAddCustomerSaveBtn.addEventListener("click", function () {
+        submitAddCustomer(
+          els.manualAddCustomerName,
+          els.manualAddCustomerError,
+          "home",
+          function () {
+            closeManualAddCustomer();
+          }
+        );
+      });
+    }
+    if (els.manualAddCustomerName) {
+      els.manualAddCustomerName.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          els.manualAddCustomerSaveBtn.click();
+        }
+      });
+    }
+
+    if (els.openAddCustomerBtn) {
+      els.openAddCustomerBtn.addEventListener("click", openLedgerAddCustomer);
+    }
+    if (els.addCustomerCancelBtn) {
+      els.addCustomerCancelBtn.addEventListener("click", closeLedgerAddCustomer);
+    }
+    if (els.addCustomerSaveBtn) {
+      els.addCustomerSaveBtn.addEventListener("click", function () {
+        submitAddCustomer(
+          els.addCustomerName,
+          els.addCustomerError,
+          "ledger",
+          function () {
+            closeLedgerAddCustomer();
+          }
+        );
+      });
+    }
+    if (els.addCustomerName) {
+      els.addCustomerName.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          els.addCustomerSaveBtn.click();
+        }
+      });
+    }
+
     els.resetDemoBtn.addEventListener("click", function () {
-      if (!global.confirm("Reset demo data? All saved transactions will be cleared.")) {
+      if (!global.confirm("Reset demo data? All saved transactions and added customers will be cleared.")) {
         return;
       }
       if (isEditMode) {
@@ -1915,6 +2236,7 @@
       hideQuestionBanner();
       hideConfirmCard();
       closeManualForm();
+      closeLedgerAddCustomer();
       setStatusBanner("", "");
       if (global.VV_ProofUI) {
         global.VV_ProofUI.resetUi();
@@ -1973,16 +2295,31 @@
     els.quickChips = $("quick-chips");
     els.openManualBtn = $("open-manual-btn");
     els.manualFormCard = $("manual-form-card");
-    els.manualType = $("manual-type");
+    els.manualTypeGroup = $("manual-type-group");
     els.manualCustomerWrap = $("manual-customer-wrap");
+    els.manualCustomerLabel = $("manual-customer-label");
     els.manualCustomer = $("manual-customer");
-    els.manualProductWrap = $("manual-product-wrap");
-    els.manualProduct = $("manual-product");
-    els.manualQty = $("manual-qty");
+    els.manualNewCustomerBtn = $("manual-new-customer-btn");
+    els.manualAddCustomerBox = $("manual-add-customer-box");
+    els.manualAddCustomerName = $("manual-add-customer-name");
+    els.manualAddCustomerError = $("manual-add-customer-error");
+    els.manualAddCustomerSaveBtn = $("manual-add-customer-save-btn");
+    els.manualAddCustomerCancelBtn = $("manual-add-customer-cancel-btn");
+    els.manualItemsWrap = $("manual-items-wrap");
+    els.manualItemsList = $("manual-items-list");
+    els.manualAddRowBtn = $("manual-add-row-btn");
+    els.manualLiveTotal = $("manual-live-total");
+    els.manualAmountWrap = $("manual-amount-wrap");
     els.manualAmount = $("manual-amount");
     els.manualError = $("manual-error");
     els.manualSaveBtn = $("manual-save-btn");
     els.manualCloseBtn = $("manual-close-btn");
+    els.openAddCustomerBtn = $("open-add-customer-btn");
+    els.addCustomerCard = $("add-customer-card");
+    els.addCustomerName = $("add-customer-name");
+    els.addCustomerError = $("add-customer-error");
+    els.addCustomerSaveBtn = $("add-customer-save-btn");
+    els.addCustomerCancelBtn = $("add-customer-cancel-btn");
     els.totalUdhaarValue = $("total-udhaar-value");
     els.customerList = $("customer-list");
     els.recentList = $("recent-list");

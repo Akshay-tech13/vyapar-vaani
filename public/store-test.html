@@ -1009,6 +1009,109 @@
             assertEq(findCustomer("Suresh Gupta").balance, balBefore, "balance unchanged");
             assertEq(findProduct("Cheeni").stock, stockBefore, "stock unchanged");
           }
+        },
+        {
+          id: "S38",
+          section: "Add Customer",
+          desc: "valid name adds customer with balance 0, Settled, trimmed spaces, unique increasing id",
+          run: function () {
+            var r1 = window.VV_Store.addCustomer("  Anil   Kumar  ");
+            assertEq(r1.ok, true, "addCustomer ok");
+            assertEq(r1.customer.name, "Anil Kumar", "spaces trimmed and collapsed");
+            assertEq(r1.customer.id, "c6", "id c6 after c1..c5");
+            assertEq(r1.customer.balance, 0, "balance is 0");
+            assertEq(r1.customer.status, "Settled", "status is Settled");
+
+            var found = findCustomer("Anil Kumar");
+            assert(found !== null, "present in getCustomers");
+            assertEq(found.balance, 0, "getCustomers balance 0");
+            assertEq(found.status, "Settled", "getCustomers status Settled");
+
+            var r2 = window.VV_Store.addCustomer("R.K. D'Souza-Bhatt");
+            assertEq(r2.ok, true, "dot, apostrophe, hyphen allowed");
+            assertEq(r2.customer.id, "c7", "id c7 increases uniquely");
+          }
+        },
+        {
+          id: "S39",
+          section: "Add Customer",
+          desc: "rejects duplicate ignoring case and spaces",
+          run: function () {
+            var r1 = window.VV_Store.addCustomer("Anil Kumar");
+            assertEq(r1.ok, true, "first add ok");
+            var dup1 = window.VV_Store.addCustomer("  anil   kumar ");
+            assertEq(dup1.ok, false, "duplicate rejected");
+            assertEq(dup1.error, "Yeh naam pehle se hai.", "duplicate message");
+            var dup2 = window.VV_Store.addCustomer("AnilKumar");
+            assertEq(dup2.ok, false, "duplicate without space rejected");
+            assertEq(dup2.error, "Yeh naam pehle se hai.", "duplicate seed/added message");
+            var dupSeed = window.VV_Store.addCustomer("rameshsharma");
+            assertEq(dupSeed.ok, false, "seed duplicate rejected");
+          }
+        },
+        {
+          id: "S40",
+          section: "Add Customer",
+          desc: "rejects digits, too short, and too long names",
+          run: function () {
+            var d = window.VV_Store.addCustomer("Ravi5");
+            assertEq(d.ok, false, "digits rejected");
+            assertEq(d.error, "Naam me sirf akshar ho sakte hain.", "digits message");
+
+            var sym = window.VV_Store.addCustomer("Ravi@Shop");
+            assertEq(sym.ok, false, "special symbols rejected");
+            assertEq(sym.error, "Naam me sirf akshar ho sakte hain.", "symbols message");
+
+            var shortRes = window.VV_Store.addCustomer(" A ");
+            assertEq(shortRes.ok, false, "too short rejected");
+            assertEq(shortRes.error, "Naam 2 se 40 akshar ka likhein.", "too short message");
+
+            var longName = "AbcdefghijAbcdefghijAbcdefghijAbcdefghijX"; // 41 chars
+            var longRes = window.VV_Store.addCustomer(longName);
+            assertEq(longRes.ok, false, "too long rejected");
+            assertEq(longRes.error, "Naam 2 se 40 akshar ka likhein.", "too long message");
+          }
+        },
+        {
+          id: "S41",
+          section: "Add Customer",
+          desc: "rejects product name, product alias, and command word clashes",
+          run: function () {
+            var prodName = window.VV_Store.addCustomer("Tel");
+            assertEq(prodName.ok, false, "product name rejected");
+            assertEq(prodName.error, "Yeh naam product ya command jaisa hai.", "product clash message");
+
+            var prodAlias = window.VV_Store.addCustomer("  Chai   Patti ");
+            assertEq(prodAlias.ok, false, "product alias rejected");
+            assertEq(prodAlias.error, "Yeh naam product ya command jaisa hai.", "alias clash message");
+
+            var cmds = ["haan", "NAHI", "Ok", "undo", "Yes", "NO"];
+            for (var i = 0; i < cmds.length; i++) {
+              var cRes = window.VV_Store.addCustomer(cmds[i]);
+              assertEq(cRes.ok, false, "command word " + cmds[i] + " rejected");
+              assertEq(cRes.error, "Yeh naam product ya command jaisa hai.", "command clash message");
+            }
+          }
+        },
+        {
+          id: "S42",
+          section: "Add Customer",
+          desc: "persists across re-init, appears in getContext, and resetDemoData removes it",
+          run: function () {
+            var res = window.VV_Store.addCustomer("Anil Kumar");
+            assertEq(res.ok, true, "added");
+
+            var ctx = window.VV_Store.getContext();
+            var inCtx = ctx.customers.some(function (c) { return c.id === "c6" && c.name === "Anil Kumar"; });
+            assertEq(inCtx, true, "appears in getContext immediately");
+
+            window.VV_Store.init();
+            assert(findCustomer("Anil Kumar") !== null, "persisted across re-init (passed isValidPersistedData)");
+
+            window.VV_Store.resetDemoData();
+            assertEq(findCustomer("Anil Kumar"), null, "resetDemoData removes added customer");
+            assertEq(window.VV_Store.getCustomers().length, 5, "back to 5 seed customers");
+          }
         }
       ];
 
