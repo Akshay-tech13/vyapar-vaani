@@ -70,3 +70,10 @@ Voice-based khata apps already exist. Vyapar Vaani focuses on the **confirm-befo
 git clone https://github.com/Akshay-tech13/vyapar-vaani.git
 cd vyapar-vaani
 docker compose up
+Open http://localhost:3000. (Note: Web Speech API requires localhost or HTTPS).
+
+📸 Screenshots
+<img width="606" height="907" alt="image" src="https://github.com/user-attachments/assets/71671f07-557d-46a5-bd9c-ca3fa0933088" />
+<img width="600" height="906" alt="image" src="https://github.com/user-attachments/assets/9168ff55-d287-4ac1-8d75-e28ab02fd4dd" />
+<img width="603" height="902" alt="image" src="https://github.com/user-attachments/assets/1c2267b8-d3e4-4c67-91f4-e1f7fee94cd5" />
+<img width="600" height="907" alt="image" src="https://github.com/user-attachments/assets/bf121131-a80c-4a50-ab6e-46587894804d" />
