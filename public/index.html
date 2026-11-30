@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Vyapar Vaani</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <meta name="theme-color" content="#2E1065">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,12 +13,15 @@
     <header class="app-header">
       <div class="header-brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true">
-            <rect width="32" height="32" rx="8" fill="currentColor" class="brand-logo-bg" />
-            <rect x="5" y="13" width="2.4" height="6" rx="1.2" fill="#FFFFFF" opacity="0.9" />
-            <rect x="9" y="9" width="2.4" height="14" rx="1.2" fill="#FFFFFF" />
-            <path d="M14.5 10.5H23M14.5 14H22M14.5 10.5C17.8 10.5 19.5 12.2 19.5 14.3C19.5 16.5 17.6 17.8 14.5 17.8L21.5 23.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            <rect x="24.5" y="11" width="2.4" height="10" rx="1.2" fill="#FFFFFF" opacity="0.9" />
+          <svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true">
+            <defs><linearGradient id="vvBarsHeader" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBBF24"/><stop offset="0.55" stop-color="#F97316"/><stop offset="1" stop-color="#EA580C"/></linearGradient></defs>
+            <rect x="3" y="22" width="8" height="26" rx="4" fill="url(#vvBarsHeader)"/>
+            <rect x="15" y="12" width="8" height="46" rx="4" fill="url(#vvBarsHeader)"/>
+            <rect x="27" y="5" width="8" height="56" rx="4" fill="url(#vvBarsHeader)"/>
+            <rect x="39" y="16" width="8" height="38" rx="4" fill="url(#vvBarsHeader)"/>
+            <rect x="51" y="32" width="8" height="20" rx="4" fill="url(#vvBarsHeader)"/>
+            <circle cx="52" cy="14" r="9" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.4"/>
+            <path d="M47.6 14.2 L50.7 17.3 L56.4 10.9" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
         <div class="brand-text">
@@ -467,7 +472,10 @@
           <div class="owner-hero-meta">
             <div id="owner-sheet-shop-display" class="owner-hero-shop">Meri Dukaan</div>
             <div id="owner-sheet-owner-display" class="owner-hero-owner"></div>
-            <div id="owner-sheet-dukaan-id" class="owner-hero-id">Dukaan ID: VV-0000</div>
+            <div class="owner-hero-id-row">
+              <div id="owner-sheet-dukaan-id" class="owner-hero-id">Dukaan ID: VV-0000</div>
+              <img src="logo-mark.svg" alt="" width="48" height="48" class="owner-hero-brand-mark" aria-hidden="true" />
+            </div>
           </div>
         </div>
         <div class="owner-hero-disclaimer">Simulated account: koi real login nahi hai. Data is device par save hota hai.</div>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Vyapar Vaani">
+  <defs><linearGradient id="vvBars" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBBF24"/><stop offset="0.55" stop-color="#F97316"/><stop offset="1" stop-color="#EA580C"/></linearGradient></defs>
+  <rect x="3" y="22" width="8" height="26" rx="4" fill="url(#vvBars)"/>
+  <rect x="15" y="12" width="8" height="46" rx="4" fill="url(#vvBars)"/>
+  <rect x="27" y="5" width="8" height="56" rx="4" fill="url(#vvBars)"/>
+  <rect x="39" y="16" width="8" height="38" rx="4" fill="url(#vvBars)"/>
+  <rect x="51" y="32" width="8" height="20" rx="4" fill="url(#vvBars)"/>
+  <circle cx="52" cy="14" r="9" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.4"/>
+  <path d="M47.6 14.2 L50.7 17.3 L56.4 10.9" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

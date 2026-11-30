@@ -156,20 +156,20 @@ select {
 }
 
 .brand-logo {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  border-radius: 9px;
-  color: var(--saffron);
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-sm);
   user-select: none;
 }
 
 .brand-logo svg {
   display: block;
+  width: 36px;
+  height: 36px;
 }
 
 .brand-text {
@@ -501,14 +501,17 @@ select {
   transform-origin: center;
 }
 
+.voice-panel.is-listening .wave-bar,
+.voice-panel.is-speaking .wave-bar {
+  background: linear-gradient(180deg, #FBBF24 0%, #F97316 55%, #EA580C 100%);
+}
+
 .voice-panel.is-listening .wave-bar {
   opacity: 0.95;
-  background: linear-gradient(180deg, var(--accent-soft) 0%, var(--saffron) 100%);
 }
 
 .voice-panel.is-speaking .wave-bar {
   opacity: 0.78;
-  background: linear-gradient(180deg, var(--accent-soft) 0%, var(--accent) 100%);
 }
 
 .voice-panel.is-processing .wave-bar {
@@ -2511,6 +2514,7 @@ select {
 }
 
 .owner-hero-meta {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2534,11 +2538,27 @@ select {
   display: none;
 }
 
+.owner-hero-id-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+
 .owner-hero-id {
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--accent-soft);
+  min-width: 0;
+}
+
+.owner-hero-brand-mark {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: block;
 }
 
 .owner-hero-disclaimer {
