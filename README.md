@@ -1,72 +1,71 @@
-# Vyapar Vaani
+<div align="center">
+  <img src="public/logo-mark.svg" alt="Vyapar Vaani Logo" width="100" height="100">
+  <h1>Vyapar Vaani 🎙️</h1>
+  <p><strong>Voice-first credit-proof ledger for Indian shopkeepers.</strong></p>
 
-**Voice-first credit-proof ledger for Indian shopkeepers.**
+  <p>
+    <a href="https://vyapar-vaani.netlify.app"><strong>🔴 Try the Live Demo Here</strong></a><br>
+    <i>Built for Scaler × Flow "Build for Bharat" Hackathon (Livelihoods & Small Business)</i>
+  </p>
+</div>
+
+---
 
 Vyapar Vaani lets a shopkeeper speak an udhaar entry in Hindi or Hinglish. The app shows the transcript, reads it back, and saves it only after the shopkeeper says **“haan”**. Every entry keeps a timestamp and the original transcript. If the customer disputes it, the original record stays unchanged and a linked correction is added.
 
 > **Not legal proof.** Helps resolve payment disputes faster with a shared, timestamped record.
 
-## The problem
+## 🚨 The Problem
+India has over **13 million Kirana stores** relying on paper registers or English-first apps. During busy hours, entries get skipped or misheard. Existing voice apps save the error instantly. At month-end, when the customer says *"Maine toh 200 hi diye the,"* it ruins trust and delays collections.
 
-Small shops in India sell on credit every day. They write it in notebooks or basic apps. During busy hours entries get skipped or wrong, and at month-end the shopkeeper and customer disagree on the amount.
-
-## The solution
-
+## 💡 The Solution
 Vyapar Vaani prevents wrong entries **before** they are saved.
 
-1. Shopkeeper speaks the entry  
-2. App shows the live transcript  
-3. App reads it back  
-4. Only after “haan” does the balance change  
-5. Customer can mark it Sahi or Galat (simulated)  
-6. If Galat → evidence opens → linked correction is added (original never deleted)
+1. Shopkeeper speaks the entry naturally.
+2. App shows the live transcript.
+3. App reads it back (Spoken Readback).
+4. Only after "haan" does the balance change.
+5. Customer can mark it Sahi or Galat (Simulated prompt).
+6. If Galat → evidence opens → a linked correction is added (original never deleted).
 
-## What makes it different
+## ⚔️ What makes it different?
+Voice-based khata apps already exist. Vyapar Vaani focuses on the **confirm-before-save loop** and **dispute-proof records**, not just faster voice entry.
 
-| Area              | Typical voice khata app      | Vyapar Vaani                          |
-|-------------------|------------------------------|---------------------------------------|
-| Wrong amount      | Often saved, fixed later     | Caught at readback before saving      |
-| Customer dispute  | Edit or delete the entry     | Original stays, linked correction     |
-| Evidence          | Balance only                 | Transcript + items + amount + time    |
-| No microphone     | App may not work             | Typed box + tappable commands work    |
+| Area | Typical voice khata app | Vyapar Vaani |
+| :--- | :--- | :--- |
+| **Wrong amount** | Often saved, fixed later | Caught at readback **before** saving |
+| **Customer dispute** | Edit or delete the entry | Original stays, **linked correction** added |
+| **Evidence** | Balance only | Transcript + items + amount + time |
+| **No microphone** | App may not work | Robust Typed box + manual fallback |
 
-**Honest note:** Voice-based khata apps already exist. Vyapar Vaani focuses on the confirm-before-save loop and dispute-proof records, not just faster voice entry.
-
-## Features
-
-**Core**
-- Voice entry with live transcript (Web Speech API, hi-IN)
+## ✨ Features
+**Core Flow & Proof**
+- Voice entry with live transcript (Web Speech API, `hi-IN`)
 - Spoken readback before saving
 - Explicit confirm (“haan”)
 - Ledger with customer balances
-- Timestamped proof record
-- Simulated customer verification (Sahi / Galat)
-- Dispute evidence + linked correction
-- Typed fallback and quick command chips
-- Manual entry form
-- Docker support, no API keys
+- Timestamped proof record & Simulated customer verification (Sahi / Galat)
+- Dispute evidence view + linked correction
 
-**Extra**
-- Balance, stock, day summary and collections queries
-- Undo by linked reversal
-- Split cash + udhaar
-- Idle warning on unconfirmed cards
+**Smart Extras**
+- **Voice Auto-Create:** Add new customers/items on the fly with fuzzy-match guards.
+- Balance, stock, day summary, and collections queries.
+- Undo by linked reversal.
+- Split cash + udhaar logic.
+- Idle warning on unconfirmed cards.
 
-**Roadmap (not in this prototype)**
-- Real customer receipt link (WhatsApp / SMS)
-- Encrypted cloud backup
-- More Indian languages
+## 🛠️ Tech Stack & Testing
+- **Frontend:** Plain HTML + Vanilla JS + CSS (No React, No NPM, No build tools)
+- **Database:** `localStorage` (Serverless, offline-first)
+- **Deployment:** Docker (`nginx:alpine`)
+- **Testing:** 11 Automated Test Pages with **283+ test cases passing** (covers Parser, Speech Loop, Store Immutability, and Proof Logic).
 
-## Tech stack
+## ⚖️ Real vs Simulated (Honesty Rule)
+- ✅ **Real:** Voice recognition, TTS readback, intent parser, ledger math, stock deduction, event logs.
+- ⚠️ **Simulated:** Customer WhatsApp prompt (UI mockup), Cloud Backup (Roadmap).
+- 🔒 **Privacy:** Data stays on the device. No external API keys required.
 
-- Plain HTML + Vanilla JS + CSS
-- No build tools, no backend, no API keys
-- localStorage
-- Web Speech API (hi-IN)
-- Served by nginx:alpine via Docker Compose
-
-## How to run
-
+## 🚀 How to Run Locally (Docker)
 ```bash
 git clone https://github.com/Akshay-tech13/vyapar-vaani.git
 cd vyapar-vaani
