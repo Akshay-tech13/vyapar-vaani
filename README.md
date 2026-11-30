@@ -71,6 +71,7 @@ git clone https://github.com/Akshay-tech13/vyapar-vaani.git
 cd vyapar-vaani
 docker compose up
 Open http://localhost:3000. (Note: Web Speech API requires localhost or HTTPS).
+```
 
 📸 Screenshots
 <img width="606" height="907" alt="image" src="https://github.com/user-attachments/assets/71671f07-557d-46a5-bd9c-ca3fa0933088" />
